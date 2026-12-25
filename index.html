@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="9/1 CarCare" />
+  <link rel="manifest" href="manifest.json" />
+  <title>9/1 CarCare Ledger — ระบบบันทึกรายรับ-รายจ่าย</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- ==================== LOGIN SCREEN ==================== -->
+  <section id="loginView" class="login-screen" aria-label="เข้าสู่ระบบ">
+    <div class="login-bg-glow glow-1"></div>
+    <div class="login-bg-glow glow-2"></div>
+
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5l2-5.5A2 2 0 016.88 6.5h10.24A2 2 0 0119 8l2 5.5M5 13.5h14M6 17.5a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm15 0a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM4.5 13.5v4m15-4v4" />
+          </svg>
+        </div>
+        <div>
+          <h1 id="loginAppName">9/1 CarCare Ledger</h1>
+          <p id="loginAppSubtitle">ระบบบันทึกรายรับ - รายจ่าย (IN_Car / EX_Car)</p>
+        </div>
+      </div>
+
+      <div id="loginModeBanner" class="mode-banner mode-local">
+        <span class="status-dot"></span>
+        <span id="loginModeText">โหมดในเครื่อง (ยังไม่ได้ใส่ URL เชื่อม Google Sheets)</span>
+      </div>
+
+      <form id="loginForm" class="login-form" autocomplete="on">
+        <div class="form-group">
+          <label for="loginUsername">ชื่อผู้ใช้ (Username)</label>
+          <input
+            id="loginUsername"
+            name="username"
+            type="text"
+            placeholder="กรอกชื่อผู้ใช้"
+            autocomplete="username"
+            autocapitalize="none"
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="loginPassword">รหัสผ่าน (Password)</label>
+          <div class="password-wrap">
+            <input
+              id="loginPassword"
+              name="password"
+              type="password"
+              placeholder="กรอกรหัสผ่าน"
+              autocomplete="current-password"
+              required
+            />
+            <button type="button" id="togglePasswordBtn" class="icon-btn-inline" aria-label="แสดงหรือซ่อนรหัสผ่าน">
+              <svg id="eyeOpenIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12s3.75-7.5 9.75-7.5S21.75 12 21.75 12s-3.75 7.5-9.75 7.5S2.25 12 2.25 12z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <svg id="eyeOffIcon" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M10.58 10.58a3 3 0 104.24 4.24M9.88 5.09A9.77 9.77 0 0112 4.5c6 0 9.75 7.5 9.75 7.5a17.2 17.2 0 01-3.19 4.35M6.1 6.1A17.2 17.2 0 002.25 12s3.75 7.5 9.75 7.5c1.55 0 3-.35 4.28-.96" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="login-options">
+          <label class="checkbox-label">
+            <input type="checkbox" id="rememberMe" checked />
+            <span>จำการเข้าสู่ระบบ (7 วัน)</span>
+          </label>
+          <button type="button" id="toggleLoginApiBtn" class="link-btn">ตั้งค่า Google Sheets</button>
+        </div>
+
+        <div id="loginApiBox" class="login-api-box hidden">
+          <label for="loginApiUrlInput">Google Apps Script Web App URL</label>
+          <div class="api-inline-row">
+            <input
+              id="loginApiUrlInput"
+              type="url"
+              placeholder="https://script.google.com/macros/s/.../exec"
+            />
+            <button type="button" id="saveLoginApiBtn" class="btn btn-secondary btn-sm">บันทึก</button>
+          </div>
+          <small>วาง URL ที่ได้จากการ Deploy Google Apps Script (ปล่อยว่างเพื่อใช้โหมดทดสอบในเครื่อง)</small>
+        </div>
+
+        <div id="loginError" class="alert-error hidden" role="alert"></div>
+
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-full btn-lg">
+          <span>เข้าสู่ระบบ</span>
+        </button>
+      </form>
+
+      <div class="login-footer">
+        <span>ป้องกันการเข้าถึงโดยไม่ได้รับอนุญาต • รองรับมือถือ (เพิ่มลงหน้าจอโฮมได้)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MAIN APP SHELL ==================== -->
+  <div id="appView" class="app-shell hidden" data-mobile-tab="overview">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <div class="brand-logo brand-logo-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5l2-5.5A2 2 0 016.88 6.5h10.24A2 2 0 0119 8l2 5.5M5 13.5h14M6 17.5a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm15 0a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM4.5 13.5v4m15-4v4" />
+            </svg>
+          </div>
+          <div class="topbar-brand-text">
+            <div class="topbar-title" id="topbarAppName">9/1 CarCare Ledger</div>
+            <div class="topbar-sub">
+              <button type="button" id="connectionPill" class="status-pill status-local" title="คลิกเพื่อตั้งค่าการเชื่อมต่อ">
+                <span class="status-dot"></span>
+                <span id="connectionPillText">โหมดในเครื่อง</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <a id="openIncomeSheetLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm hide-mobile" title="เปิดชีต IN_Car (gid=0)">
+            ชีต IN_Car
+          </a>
+          <a id="openExpenseSheetLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm hide-mobile" title="เปิดชีต EX_Car (gid=2102423316)">
+            ชีต EX_Car
+          </a>
+          <button type="button" id="syncBtn" class="btn btn-secondary btn-sm" title="ซิงก์ข้อมูลล่าสุด">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M5.64 18.36A9 9 0 0020.49 15M18.36 5.64A9 9 0 003.51 9" />
+            </svg>
+            <span class="hide-sm">ซิงก์</span>
+          </button>
+          <button type="button" id="openSettingsBtn" class="btn btn-secondary btn-sm hide-mobile" title="ตั้งค่าการเชื่อมต่อ Google Sheets">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+            </svg>
+            <span class="hide-sm">ตั้งค่า</span>
+          </button>
+          <button type="button" id="logoutBtn" class="btn btn-danger-ghost btn-sm" title="ออกจากระบบ">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
+            <span class="hide-sm">ออก</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <!-- Mobile Quick Action Bar (shown on mobile Overview for 1-tap Income / Expense entry) -->
+      <section class="mobile-quick-actions" data-panel="overview" aria-label="ปุ่มบันทึกด่วน">
+        <button type="button" id="quickAddIncomeBtn" class="quick-action-btn quick-income">
+          <span class="quick-icon">+</span>
+          <div>
+            <strong>เพิ่มรายรับ</strong>
+            <small>ลงชีต IN_Car</small>
+          </div>
+        </button>
+        <button type="button" id="quickAddExpenseBtn" class="quick-action-btn quick-expense">
+          <span class="quick-icon">-</span>
+          <div>
+            <strong>เพิ่มรายจ่าย</strong>
+            <small>ลงชีต EX_Car</small>
+          </div>
+        </button>
+      </section>
+
+      <!-- Period Filter Bar (shown on Overview & History) -->
+      <section class="period-bar" data-panel="overview history" aria-label="เลือกช่วงเวลา">
+        <div class="period-tabs" id="periodTabs">
+          <button type="button" class="period-btn" data-period="today">วันนี้</button>
+          <button type="button" class="period-btn active" data-period="this_month">เดือนนี้</button>
+          <button type="button" class="period-btn" data-period="last_month">เดือนที่แล้ว</button>
+          <button type="button" class="period-btn" data-period="this_year">ปีนี้</button>
+          <button type="button" class="period-btn" data-period="all">ทั้งหมด</button>
+          <button type="button" class="period-btn" data-period="custom">กำหนดเอง</button>
+        </div>
+        <div id="customDateRange" class="custom-date-range hidden">
+          <input type="date" id="customStartDate" aria-label="วันที่เริ่มต้น" />
+          <span>ถึง</span>
+          <input type="date" id="customEndDate" aria-label="วันที่สิ้นสุด" />
+        </div>
+      </section>
+
+      <!-- KPI Summary Cards (Overview panel) -->
+      <section class="kpi-grid" data-panel="overview" aria-label="สรุปยอดการเงิน">
+        <article class="kpi-card kpi-income">
+          <div class="kpi-head">
+            <span class="kpi-label">รายรับรวม</span>
+            <span class="kpi-badge badge-income">IN_Car</span>
+          </div>
+          <div class="kpi-value" id="kpiIncome">฿0.00</div>
+          <div class="kpi-sub" id="kpiIncomeCount">0 วันที่มีบันทึก</div>
+        </article>
+
+        <article class="kpi-card kpi-expense">
+          <div class="kpi-head">
+            <span class="kpi-label">รายจ่ายรวม</span>
+            <span class="kpi-badge badge-expense">EX_Car</span>
+          </div>
+          <div class="kpi-value" id="kpiExpense">฿0.00</div>
+          <div class="kpi-sub" id="kpiExpenseCount">0 รายการ</div>
+        </article>
+
+        <article class="kpi-card kpi-net">
+          <div class="kpi-head">
+            <span class="kpi-label">คงเหลือสุทธิ</span>
+            <span class="kpi-badge badge-neutral" id="kpiMarginBadge">0%</span>
+          </div>
+          <div class="kpi-value" id="kpiNet">฿0.00</div>
+          <div class="kpi-sub">รายรับหักรายจ่าย</div>
+        </article>
+
+        <article class="kpi-card kpi-count">
+          <div class="kpi-head">
+            <span class="kpi-label">รายการทั้งหมด</span>
+            <span class="kpi-badge badge-neutral" id="kpiPeriodLabel">เดือนนี้</span>
+          </div>
+          <div class="kpi-value" id="kpiTotalCount">0</div>
+          <div class="kpi-sub" id="kpiDailyAvg">เฉลี่ยรายรับ ฿0 / วัน</div>
+        </article>
+      </section>
+
+      <!-- Income Split Strip (Overview panel) -->
+      <section class="split-strip" data-panel="overview" aria-label="ส่วนแบ่งรายได้ตามสูตรชีต IN_Car">
+        <div class="split-item split-ceo">
+          <span class="split-label">CEO (60%)</span>
+          <strong class="split-val" id="splitCeoVal">฿0.00</strong>
+        </div>
+        <div class="split-item split-mgr">
+          <span class="split-label">Manager (30%)</span>
+          <strong class="split-val" id="splitMgrVal">฿0.00</strong>
+        </div>
+        <div class="split-item split-team">
+          <span class="split-label">Team (10%)</span>
+          <strong class="split-val" id="splitTeamVal">฿0.00</strong>
+        </div>
+      </section>
+
+      <!-- Workspace Grid: Quick Entry Form (Entry panel) + Charts (Overview panel) -->
+      <section class="workspace-grid">
+        <!-- Quick Transaction Form -->
+        <div class="card form-card" data-panel="entry">
+          <div class="card-header">
+            <h2 id="formHeading">บันทึกรายการใหม่</h2>
+            <button type="button" id="cancelEditBtn" class="btn btn-ghost btn-xs hidden">ยกเลิกแก้ไข</button>
+          </div>
+
+          <form id="txForm" class="tx-form">
+            <input type="hidden" id="txId" />
+
+            <!-- Big Thumb-Friendly Type Switch -->
+            <div class="type-switch" role="radiogroup" aria-label="ประเภทรายการ">
+              <button type="button" class="type-btn active-income" id="typeIncomeBtn" data-type="income">
+                + รายรับ (IN_Car)
+              </button>
+              <button type="button" class="type-btn" id="typeExpenseBtn" data-type="expense">
+                - รายจ่าย (EX_Car)
+              </button>
+            </div>
+
+            <!-- Prominent Amount Input with Mobile Numeric Keypad + Quick Chips -->
+            <div class="amount-hero-box">
+              <label for="txAmount" id="txAmountLabel">ยอดรายรับรวม (บาท)</label>
+              <div class="amount-hero-input-wrap">
+                <span class="currency-prefix">฿</span>
+                <input
+                  type="number"
+                  id="txAmount"
+                  inputmode="decimal"
+                  step="0.01"
+                  min="0"
+                  placeholder="0.00"
+                  required
+                />
+              </div>
+              <div class="quick-amount-chips" id="quickAmountChips">
+                <button type="button" class="amt-chip" data-add="100">+100</button>
+                <button type="button" class="amt-chip" data-add="300">+300</button>
+                <button type="button" class="amt-chip" data-add="500">+500</button>
+                <button type="button" class="amt-chip" data-add="1000">+1,000</button>
+                <button type="button" class="amt-chip amt-chip-clear" data-add="clear">ล้าง</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="txDate">วันที่ (Date)</label>
+              <input type="date" id="txDate" required />
+            </div>
+
+            <!-- Existing Income Date Notice -->
+            <div id="existingIncomeNotice" class="existing-notice hidden">
+              <div class="existing-notice-title" id="existingIncomeText"></div>
+              <div class="merge-mode-row">
+                <label class="radio-pill">
+                  <input type="radio" name="incomeMergeMode" value="accumulate" checked />
+                  <span>บวกเพิ่มเข้ายอดวันนั้น</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="incomeMergeMode" value="replace" />
+                  <span>แทนที่ยอดเดิม</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Live 60/30/10 Split Preview for IN_Car -->
+            <div id="incomeSplitPreview" class="split-preview">
+              <div class="split-preview-head">คำนวณส่วนแบ่งอัตโนมัติ (สูตร IN_Car)</div>
+              <div class="split-preview-grid">
+                <div><span>CEO 60%</span><strong id="previewCeo">฿0.00</strong></div>
+                <div><span>Manager 30%</span><strong id="previewMgr">฿0.00</strong></div>
+                <div><span>Team 10%</span><strong id="previewTeam">฿0.00</strong></div>
+              </div>
+            </div>
+
+            <!-- Tap-friendly Category Pills (synced with hidden/fallback select) -->
+            <div class="form-group">
+              <label for="txCategory">หมวดหมู่ (Category)</label>
+              <div id="categoryChips" class="category-chips" role="group" aria-label="เลือกหมวดหมู่"></div>
+              <select id="txCategory" class="sr-only-select" required></select>
+            </div>
+
+            <div id="customCategoryWrap" class="form-group hidden">
+              <label for="txCustomCategory">ระบุชื่อหมวดหมู่เอง</label>
+              <input type="text" id="txCustomCategory" placeholder="พิมพ์ชื่อหมวดหมู่ใหม่..." />
+            </div>
+
+            <!-- Details field (EX_Car Column C) -->
+            <div id="detailsGroup" class="form-group hidden">
+              <label for="txDetails">รายละเอียดรายจ่าย (Details)</label>
+              <input
+                type="text"
+                id="txDetails"
+                placeholder="เช่น น้ำยาสลายคราบ 30 ลิตร / ค่าไฟฟ้า / ค่าแรง"
+              />
+            </div>
+
+            <!-- Remark field -->
+            <div class="form-group">
+              <label for="txRemark">หมายเหตุ (Remark — ไม่บังคับ)</label>
+              <input type="text" id="txRemark" placeholder="บันทึกเพิ่มเติม (ถ้ามี)" />
+            </div>
+
+            <button type="submit" id="txSubmitBtn" class="btn btn-income btn-full btn-lg">
+              บันทึกรายรับลง IN_Car
+            </button>
+          </form>
+        </div>
+
+        <!-- Charts Column (Overview panel) -->
+        <div class="charts-col" data-panel="overview">
+          <div class="card chart-card">
+            <div class="card-header">
+              <h2>แนวโน้มรายรับ vs รายจ่าย</h2>
+              <span class="card-hint" id="trendChartHint">เปรียบเทียบตามช่วงเวลา</span>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="trendChart"></canvas>
+            </div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="card-header">
+              <h2 id="pieChartTitle">สัดส่วนรายจ่ายตามหมวดหมู่</h2>
+              <div class="mini-toggle">
+                <button type="button" class="mini-toggle-btn active" id="pieExpenseBtn" data-pie="expense">รายจ่าย</button>
+                <button type="button" class="mini-toggle-btn" id="pieSplitBtn" data-pie="split">ส่วนแบ่งรับ</button>
+              </div>
+            </div>
+            <div class="chart-wrap chart-wrap-pie">
+              <canvas id="categoryChart"></canvas>
+              <div id="categoryEmptyMsg" class="chart-empty hidden">ยังไม่มีข้อมูลในช่วงเวลานี้</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Transactions History Card (History panel on mobile, always visible on desktop) -->
+      <section class="card table-card" data-panel="history" aria-label="ประวัติรายการ">
+        <div class="card-header table-header-wrap">
+          <div>
+            <h2>ประวัติรายการ (IN_Car &amp; EX_Car)</h2>
+            <p class="card-hint" id="tableSummaryText">แสดง 0 รายการ</p>
+          </div>
+
+          <div class="table-actions">
+            <button type="button" id="exportCsvBtn" class="btn btn-secondary btn-sm">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+              </svg>
+              ส่งออก CSV
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="filter-type-tabs" id="filterTypeTabs">
+            <button type="button" class="filter-tab active" data-filter-type="all">ทั้งหมด</button>
+            <button type="button" class="filter-tab" data-filter-type="income">รายรับ</button>
+            <button type="button" class="filter-tab" data-filter-type="expense">รายจ่าย</button>
+          </div>
+
+          <div class="filter-inputs">
+            <input
+              type="search"
+              id="searchInput"
+              placeholder="ค้นหารายละเอียด, หมวดหมู่, หมายเหตุ..."
+              aria-label="ค้นหารายการ"
+            />
+            <select id="filterCategory" aria-label="กรองตามหมวดหมู่">
+              <option value="all">ทุกหมวดหมู่</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Desktop Table View -->
+        <div class="table-responsive desktop-only-table">
+          <table class="tx-table">
+            <thead>
+              <tr>
+                <th>วันที่</th>
+                <th>แท็บ / ประเภท</th>
+                <th>หมวดหมู่</th>
+                <th>รายละเอียด / ส่วนแบ่ง (60/30/10)</th>
+                <th>หมายเหตุ</th>
+                <th class="text-right">จำนวนเงิน</th>
+                <th class="text-center">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="txTableBody">
+              <tr>
+                <td colspan="7" class="empty-cell">ยังไม่มีรายการในช่วงเวลานี้</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Mobile Native Card List View -->
+        <div id="txMobileList" class="mobile-tx-list"></div>
+      </section>
+    </main>
+
+    <!-- ==================== MOBILE BOTTOM NAVIGATION ==================== -->
+    <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="เมนูหลักบนมือถือ">
+      <button type="button" class="bottom-nav-btn active" data-nav="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 13h8V3H3v10zm10 8h8V11h-8v10zM3 21h8v-6H3v6zm10-18v6h8V3h-8z" />
+        </svg>
+        <span>ภาพรวม</span>
+      </button>
+
+      <button type="button" class="bottom-nav-btn nav-primary-entry" data-nav="entry">
+        <span class="nav-plus-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
+          </svg>
+        </span>
+        <span>เพิ่มรายการ</span>
+      </button>
+
+      <button type="button" class="bottom-nav-btn" data-nav="history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 7h6m-6 4h6" />
+        </svg>
+        <span>ประวัติ</span>
+      </button>
+
+      <button type="button" class="bottom-nav-btn" data-nav="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+        </svg>
+        <span>ตั้งค่า</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== SETTINGS MODAL ==================== -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="settingsModalTitle">ตั้งค่าการเชื่อมต่อ Google Sheets &amp; ข้อมูล</h3>
+        <button type="button" class="icon-close-btn" data-close-modal="settingsModal" aria-label="ปิด">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="settingsApiUrl">Google Apps Script Web App URL</label>
+          <input
+            type="url"
+            id="settingsApiUrl"
+            placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+          />
+          <small class="help-text">
+            นำ URL ที่ได้จากการ Deploy ไฟล์ <code>google-apps-script/Code.gs</code> มาวางที่นี่
+            หากปล่อยว่างไว้ระบบจะเก็บข้อมูลในเครื่อง (LocalStorage)
+          </small>
+        </div>
+
+        <div class="modal-btn-row">
+          <button type="button" id="testApiBtn" class="btn btn-secondary btn-sm">ทดสอบการเชื่อมต่อ</button>
+          <button type="button" id="saveSettingsBtn" class="btn btn-primary btn-sm">บันทึกการตั้งค่า</button>
+        </div>
+
+        <div id="settingsTestResult" class="settings-test-result hidden"></div>
+
+        <hr class="divider" />
+
+        <div class="settings-section">
+          <h4>ลิงก์ Google Sheets ของคุณ</h4>
+          <div class="sheet-links-grid">
+            <a id="modalIncomeSheetLink" href="#" target="_blank" rel="noopener noreferrer" class="sheet-link-card">
+              <span class="sheet-dot income"></span>
+              <div>
+                <strong>IN_Car (gid=0)</strong>
+                <small>รายรับรายวัน + สูตรแบ่ง 60/30/10</small>
+              </div>
+            </a>
+            <a id="modalExpenseSheetLink" href="#" target="_blank" rel="noopener noreferrer" class="sheet-link-card">
+              <span class="sheet-dot expense"></span>
+              <div>
+                <strong>EX_Car (gid=2102423316)</strong>
+                <small>รายจ่ายตามหมวดหมู่และรายละเอียด</small>
+              </div>
+            </a>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="settings-section">
+          <h4>เครื่องมือสำรองข้อมูล (Local Mode)</h4>
+          <div class="modal-btn-row wrap">
+            <button type="button" id="seedDemoBtn" class="btn btn-secondary btn-sm">เพิ่มข้อมูลตัวอย่าง</button>
+            <button type="button" id="exportJsonBtn" class="btn btn-secondary btn-sm">สำรองไฟล์ JSON</button>
+            <label class="btn btn-secondary btn-sm file-btn">
+              นำเข้าไฟล์ JSON
+              <input type="file" id="importJsonInput" accept="application/json" hidden />
+            </label>
+            <button type="button" id="clearLocalBtn" class="btn btn-danger-ghost btn-sm">ล้างข้อมูลในเครื่อง</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== DELETE CONFIRM MODAL ==================== -->
+  <div id="deleteModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h3 id="deleteModalTitle">ยืนยันการลบรายการ</h3>
+        <button type="button" class="icon-close-btn" data-close-modal="deleteModal" aria-label="ปิด">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="deleteModalDesc" class="confirm-desc">คุณต้องการลบรายการนี้ใช่หรือไม่?</p>
+        <div class="modal-btn-row end">
+          <button type="button" class="btn btn-secondary btn-sm" data-close-modal="deleteModal">ยกเลิก</button>
+          <button type="button" id="confirmDeleteBtn" class="btn btn-danger btn-sm">ลบรายการ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Overlay & Toast -->
+  <div id="loadingOverlay" class="loading-overlay hidden" aria-live="polite">
+    <div class="spinner-box">
+      <div class="spinner"></div>
+      <span id="loadingText">กำลังเชื่อมต่อ Google Sheets...</span>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+</body>
+</html>
