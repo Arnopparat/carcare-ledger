@@ -1,0 +1,10 @@
+{
+  "name": "9/1 CarCare Ledger",
+  "short_name": "CarCare",
+  "description": "ระบบบันทึกรายรับ - รายจ่าย 9/1 คาร์แคร์ (เชื่อมต่อ Google Sheets IN_Car / EX_Car)",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "lang": "th"
+}
