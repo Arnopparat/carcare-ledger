@@ -298,6 +298,151 @@ input:focus, select:focus {
   color: var(--text-muted);
 }
 
+/* ==================== BANKING-STYLE FINGERPRINT LOGIN ==================== */
+.bio-login-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.bio-trigger-btn {
+  width: 100%;
+  border: 1.5px solid #bfdbfe;
+  background: linear-gradient(135deg, #eff6ff 0%, #f0fdf4 100%);
+  border-radius: 16px;
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text);
+  transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.bio-trigger-btn:hover {
+  border-color: var(--primary);
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.16);
+}
+
+.bio-trigger-btn:active {
+  transform: scale(0.98);
+}
+
+.bio-ring {
+  width: 62px;
+  height: 62px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #2563eb, #059669);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.14), 0 8px 20px rgba(37, 99, 235, 0.3);
+}
+
+.bio-ring svg {
+  width: 34px;
+  height: 34px;
+}
+
+.bio-trigger-btn strong {
+  font-size: 1rem;
+  color: #1e3a8a;
+}
+
+.bio-trigger-btn small {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.bio-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.bio-divider::before,
+.bio-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* Biometric Promo Banner inside App */
+.bio-promo-banner {
+  background: linear-gradient(135deg, #eff6ff, #ecfdf5);
+  border: 1px solid #bfdbfe;
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bio-promo-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bio-promo-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--primary);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bio-promo-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.bio-promo-left strong {
+  display: block;
+  font-size: 0.9rem;
+  color: #1e3a8a;
+}
+
+.bio-promo-left small {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.bio-promo-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-info-box {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.settings-info-box.ok {
+  background: var(--income-soft);
+  border-color: var(--income-border);
+  color: #065f46;
+}
+
 /* ==================== APP SHELL & TOPBAR ==================== */
 .topbar {
   position: sticky;
@@ -380,6 +525,260 @@ input:focus, select:focus {
 .quick-expense {
   background: linear-gradient(135deg, #e11d48, #f43f5e);
   box-shadow: 0 6px 16px rgba(225, 29, 72, 0.25);
+}
+.quick-ocr {
+  grid-column: 1 / -1;
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25);
+}
+
+/* ==================== OCR SCANNER PANEL ==================== */
+.ocr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ocr-header-wrap {
+  flex-wrap: wrap;
+}
+
+.ocr-upload-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ocr-pick-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.ocr-pick-btn {
+  cursor: pointer;
+}
+
+.ocr-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--surface-muted);
+  border: 1.5px dashed #94a3b8;
+  border-radius: var(--radius-md);
+  padding: 12px;
+}
+
+.ocr-preview-wrap img {
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  background: #0f172a;
+}
+
+.ocr-run-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ocr-run-controls select {
+  flex: 1 1 220px;
+}
+
+.ocr-setup-prompt {
+  background: var(--warning-soft);
+  border: 1px solid #fde68a;
+  color: #92400e;
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 0.84rem;
+}
+
+.ocr-result-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.ocr-verify-banner {
+  border-radius: var(--radius-sm);
+  padding: 11px 14px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.ocr-verify-banner.ok {
+  background: var(--income-soft);
+  border: 1px solid var(--income-border);
+  color: #065f46;
+}
+
+.ocr-verify-banner.warn {
+  background: var(--warning-soft);
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.ocr-stats-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ocr-stat {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ocr-stat span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.ocr-stat strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ocr-stat-grand {
+  background: var(--income-soft);
+  border-color: var(--income-border);
+}
+
+.ocr-stat-grand strong {
+  color: var(--income);
+}
+
+.ocr-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ocr-subhead h3 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+
+.ocr-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ocr-item-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ocr-item-grid-top {
+  display: grid;
+  grid-template-columns: 145px 1fr 78px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.ocr-item-grid-money {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.ocr-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ocr-mini-field label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ocr-mini-field input {
+  min-height: 38px;
+  padding: 6px 9px;
+  font-size: 14px;
+}
+
+.ocr-row-total {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--income);
+  font-size: 0.92rem;
+  white-space: nowrap;
+  padding-top: 14px;
+}
+
+.ocr-save-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.ocr-daily-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ocr-day-card {
+  border: 1px solid var(--income-border);
+  border-left: 4px solid var(--income);
+  background: #fff;
+  border-radius: var(--radius-sm);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ocr-day-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ocr-day-amount {
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--income);
+  font-variant-numeric: tabular-nums;
+}
+
+.ocr-day-warn {
+  font-size: 0.75rem;
+  color: #92400e;
+  background: var(--warning-soft);
+  padding: 3px 8px;
+  border-radius: 6px;
+  display: inline-block;
 }
 
 .quick-icon {
@@ -950,9 +1349,9 @@ input:focus, select:focus {
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(14px);
   border-top: 1px solid var(--border);
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
   box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.06);
 }
 
@@ -1174,6 +1573,25 @@ input:focus, select:focus {
   }
   .app-shell[data-mobile-tab="history"] [data-panel]:not([data-panel~="history"]) {
     display: none !important;
+  }
+  .app-shell[data-mobile-tab="ocr"] [data-panel]:not([data-panel~="ocr"]) {
+    display: none !important;
+  }
+
+  .ocr-pick-row {
+    grid-template-columns: 1fr;
+  }
+
+  .ocr-stats-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ocr-item-grid-top {
+    grid-template-columns: 1fr 78px auto;
+  }
+
+  .ocr-item-grid-top .ocr-date-field {
+    grid-column: 1 / -1;
   }
 
   /* Compact 2x2 KPI cards so all 4 metrics fit cleanly on phone screen */
