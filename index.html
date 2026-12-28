@@ -272,7 +272,25 @@
     </header>
 
     <main class="main-container">
-      <!-- Biometric Enrollment Promo Banner (shown on supported phones like S24U before enabling) -->
+      <!-- Multi-Business Switcher (Always visible across tabs) -->
+      <section class="biz-switcher-bar" aria-label="เลือกธุรกิจ">
+        <div class="biz-switcher" id="businessSwitcher">
+          <button type="button" class="biz-btn active" data-biz="carcare">
+            <span>🚗</span>
+            <span>คาร์แคร์</span>
+          </button>
+          <button type="button" class="biz-btn" data-biz="palm">
+            <span>🌴</span>
+            <span>ปาล์มน้ำมัน</span>
+          </button>
+          <button type="button" class="biz-btn" data-biz="all">
+            <span>📊</span>
+            <span>รวม 2 ธุรกิจ</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Biometric Enrollment Promo Banner -->
       <section id="biometricPromoBanner" class="bio-promo-banner hidden" data-panel="overview">
         <div class="bio-promo-left">
           <div class="bio-promo-icon" aria-hidden="true">
@@ -296,15 +314,15 @@
         <button type="button" id="quickAddIncomeBtn" class="quick-action-btn quick-income">
           <span class="quick-icon">+</span>
           <div>
-            <strong>เพิ่มรายรับ</strong>
-            <small>ลงชีต IN_Car</small>
+            <strong id="quickIncTitle">เพิ่มรายรับ</strong>
+            <small id="quickIncSub">ลงชีต IN_Car</small>
           </div>
         </button>
         <button type="button" id="quickAddExpenseBtn" class="quick-action-btn quick-expense">
           <span class="quick-icon">-</span>
           <div>
-            <strong>เพิ่มรายจ่าย</strong>
-            <small>ลงชีต EX_Car</small>
+            <strong id="quickExpTitle">เพิ่มรายจ่าย</strong>
+            <small id="quickExpSub">ลงชีต EX_Car</small>
           </div>
         </button>
         <button type="button" id="quickOcrScanBtn" class="quick-action-btn quick-ocr">
@@ -314,8 +332,8 @@
             </svg>
           </span>
           <div>
-            <strong>สแกนรูปสมุดรายรับ (AI OCR)</strong>
-            <small>อ่านตารางรายสัปดาห์จาก LINE ลง IN_Car อัตโนมัติ</small>
+            <strong id="quickOcrTitle">สแกนรูปสมุดรายรับ (AI OCR)</strong>
+            <small id="quickOcrSub">อ่านตารางรายสัปดาห์จาก LINE ลง IN_Car อัตโนมัติ</small>
           </div>
         </button>
       </section>
@@ -337,26 +355,26 @@
         </div>
       </section>
 
-      <!-- Owner's Real Net Income Hero Card (CEO 60% before & after expenses) -->
-      <section class="owner-hero-card" data-panel="overview" aria-label="สรุปรายได้สุทธิของคุณ (60%)">
+      <!-- Owner's Real Net Income Hero Card (Adapts for CarCare 60%, Palm 100%, or Combined) -->
+      <section id="ownerHeroCard" class="owner-hero-card" data-panel="overview" aria-label="สรุปรายได้สุทธิของคุณ">
         <div class="owner-hero-top">
           <div>
-            <span class="owner-hero-eyebrow">รายได้จริงของคุณ (CEO 60% หักค่าใช้จ่ายทั้งหมด)</span>
+            <span class="owner-hero-eyebrow" id="ownerHeroEyebrow">รายได้จริงของคุณ (CEO 60% หักค่าใช้จ่ายทั้งหมด)</span>
             <div class="owner-hero-net" id="ownerNetAfter">฿0.00</div>
           </div>
           <span class="owner-hero-badge" id="ownerNetPeriodBadge">เดือนนี้</span>
         </div>
         <div class="owner-hero-breakdown">
           <div class="owner-stat">
-            <span>ก่อนหัก (CEO 60%)</span>
+            <span id="ownerBeforeLabel">ก่อนหัก (CEO 60%)</span>
             <strong id="ownerBeforeExp">฿0.00</strong>
           </div>
           <div class="owner-stat owner-stat-exp">
-            <span>หัก ค่าใช้จ่าย (EX_Car)</span>
+            <span id="ownerExpLabel">หัก ค่าใช้จ่าย (EX_Car)</span>
             <strong id="ownerTotalExp">-฿0.00</strong>
           </div>
           <div class="owner-stat owner-stat-margin">
-            <span>คงเหลือสุทธิ (%)</span>
+            <span id="ownerThirdLabel">คงเหลือสุทธิ (%)</span>
             <strong id="ownerNetPct">0.0%</strong>
           </div>
         </div>
@@ -366,8 +384,8 @@
       <section class="kpi-grid" data-panel="overview" aria-label="สรุปยอดการเงิน">
         <article class="kpi-card kpi-income">
           <div class="kpi-head">
-            <span class="kpi-label">รายรับร้าน (100%)</span>
-            <span class="kpi-badge badge-income">IN_Car</span>
+            <span class="kpi-label" id="kpi1Label">รายรับร้าน (100%)</span>
+            <span class="kpi-badge badge-income" id="kpi1Badge">IN_Car</span>
           </div>
           <div class="kpi-value" id="kpiIncome">฿0.00</div>
           <div class="kpi-sub" id="kpiIncomeCount">0 วัน</div>
@@ -375,8 +393,8 @@
 
         <article class="kpi-card kpi-net">
           <div class="kpi-head">
-            <span class="kpi-label">ส่วนแบ่งคุณ 60% (ก่อนหัก)</span>
-            <span class="kpi-badge badge-income">CEO</span>
+            <span class="kpi-label" id="kpi2Label">ส่วนแบ่งคุณ 60% (ก่อนหัก)</span>
+            <span class="kpi-badge badge-income" id="kpi2Badge">CEO</span>
           </div>
           <div class="kpi-value" id="kpiCeoGross">฿0.00</div>
           <div class="kpi-sub" id="kpiDailyAvg">เฉลี่ยรับร้าน ฿0/วัน</div>
@@ -384,8 +402,8 @@
 
         <article class="kpi-card kpi-expense">
           <div class="kpi-head">
-            <span class="kpi-label">ค่าใช้จ่ายรวม</span>
-            <span class="kpi-badge badge-expense">EX_Car</span>
+            <span class="kpi-label" id="kpi3Label">ค่าใช้จ่ายรวม</span>
+            <span class="kpi-badge badge-expense" id="kpi3Badge">EX_Car</span>
           </div>
           <div class="kpi-value" id="kpiExpense">฿0.00</div>
           <div class="kpi-sub" id="kpiExpenseCount">0 รายการ</div>
@@ -393,7 +411,7 @@
 
         <article class="kpi-card kpi-count">
           <div class="kpi-head">
-            <span class="kpi-label">สุทธิของคุณ (หลังหัก)</span>
+            <span class="kpi-label" id="kpi4Label">สุทธิของคุณ (หลังหัก)</span>
             <span class="kpi-badge badge-neutral" id="kpiMarginBadge">0%</span>
           </div>
           <div class="kpi-value" id="kpiNet">฿0.00</div>
@@ -401,8 +419,8 @@
         </article>
       </section>
 
-      <!-- Income Split Strip (60 / 30 / 10) -->
-      <section class="split-strip" data-panel="overview" aria-label="ส่วนแบ่งรายได้ตามสูตรชีต IN_Car">
+      <!-- Income Split Strip (CarCare 60/30/10 — hidden on Palm-only mode) -->
+      <section id="splitStripSection" class="split-strip" data-panel="overview" aria-label="ส่วนแบ่งรายได้ตามสูตรชีต IN_Car">
         <div class="split-item split-ceo">
           <span class="split-label">CEO (60%)</span>
           <strong class="split-val" id="splitCeoVal">฿0.00</strong>
@@ -421,7 +439,7 @@
       <section id="annualSummaryCard" class="card annual-card" data-panel="overview" aria-label="สรุปยอดรายปี">
         <div class="card-header annual-header">
           <div>
-            <h2>สรุปยอดทั้งปี (รายได้ 60% ก่อนหัก - หลังหักค่าใช้จ่าย)</h2>
+            <h2 id="annualHeading">สรุปยอดทั้งปี (รายได้ 60% ก่อนหัก - หลังหักค่าใช้จ่าย)</h2>
             <p class="card-hint" id="annualSubtitle">เลือกดูสรุปแต่ละเดือนทั้งปี หรือเทียบภาพรวมทุกปี</p>
           </div>
           <select id="annualYearSelect" class="annual-year-select" aria-label="เลือกปีสรุปยอด"></select>
@@ -429,19 +447,19 @@
 
         <div class="annual-kpi-row">
           <div class="annual-kpi">
-            <span>รายรับร้านรวม (100%)</span>
+            <span id="annKpi1Label">รายรับร้านรวม (100%)</span>
             <strong id="annShopIncome">฿0.00</strong>
           </div>
           <div class="annual-kpi annual-kpi-ceo">
-            <span>ของคุณ 60% (ก่อนหัก)</span>
+            <span id="annKpi2Label">ของคุณ 60% (ก่อนหัก)</span>
             <strong id="annCeoBefore">฿0.00</strong>
           </div>
           <div class="annual-kpi annual-kpi-exp">
-            <span>ค่าใช้จ่ายรวม (EX_Car)</span>
+            <span id="annKpi3Label">ค่าใช้จ่ายรวม (EX_Car)</span>
             <strong id="annExpense">-฿0.00</strong>
           </div>
           <div class="annual-kpi annual-kpi-net">
-            <span>สุทธิของคุณ (หลังหัก)</span>
+            <span id="annKpi4Label">สุทธิของคุณ (หลังหัก)</span>
             <strong id="annCeoAfter">฿0.00</strong>
           </div>
         </div>
@@ -451,10 +469,10 @@
             <thead>
               <tr>
                 <th id="annPeriodColHead">เดือน</th>
-                <th class="text-right">รายรับร้าน (100%)</th>
-                <th class="text-right">60% ก่อนหัก</th>
-                <th class="text-right">ค่าใช้จ่าย</th>
-                <th class="text-right">สุทธิ 60% หลังหัก</th>
+                <th class="text-right" id="annCol2Head">รายรับร้าน (100%)</th>
+                <th class="text-right" id="annCol3Head">60% ก่อนหัก</th>
+                <th class="text-right" id="annCol4Head">ค่าใช้จ่าย</th>
+                <th class="text-right" id="annCol5Head">สุทธิ 60% หลังหัก</th>
               </tr>
             </thead>
             <tbody id="annualTableBody"></tbody>
@@ -462,16 +480,24 @@
         </div>
       </section>
 
-      <!-- ==================== OCR SCANNER PANEL (Weekly Notebook Photos -> IN_Car) ==================== -->
-      <section id="ocrSection" class="card ocr-card" data-panel="ocr" aria-label="สแกนรูปสมุดรายรับด้วย AI OCR">
+      <!-- ==================== OCR SCANNER PANEL (CarCare Notebook + Multi-Bill Palm Receipts) ==================== -->
+      <section id="ocrSection" class="card ocr-card" data-panel="ocr" aria-label="สแกนรูปด้วย AI OCR">
         <div class="card-header ocr-header-wrap">
           <div>
-            <h2>สแกนรูปสมุดรายรับรายสัปดาห์ (AI OCR)</h2>
-            <p class="card-hint">อ่านลายมือตาราง ว-ด-ป / รายการ / สด / โอน จากรูปที่ผู้จัดการส่งมา และรวมยอดลงชีต IN_Car ให้อัตโนมัติ</p>
+            <h2 id="ocrMainTitle">สแกนรูปด้วย AI OCR</h2>
+            <p class="card-hint" id="ocrMainHint">เลือกโหมดสแกน: สมุดรายรับคาร์แคร์ หรือ ใบชั่งปาล์มน้ำมัน (เลือกหลายบิลพร้อมกันได้)</p>
           </div>
           <span id="ocrKeyStatusPill" class="kpi-badge badge-neutral">ยังไม่ตั้งค่า OCR Key</span>
         </div>
 
+        <!-- OCR Mode Toggle: CarCare vs Palm -->
+        <div class="ocr-mode-tabs" id="ocrModeTabs">
+          <button type="button" class="ocr-mode-btn active" data-ocr-mode="carcare">🚗 สมุดรายรับคาร์แคร์ (IN_Car)</button>
+          <button type="button" class="ocr-mode-btn" data-ocr-mode="palm">🌴 ใบชั่งปาล์มน้ำมัน (IN_Palm • หลายบิลได้)</button>
+        </div>
+
+        <!-- CarCare OCR Workspace -->
+        <div id="ocrCarcareWrap">
         <!-- Upload & Camera Controls -->
         <div class="ocr-upload-box">
           <div class="ocr-pick-row">
@@ -575,6 +601,92 @@
             บันทึกทั้งหมดลงชีต IN_Car
           </button>
         </div>
+        </div>
+
+        <!-- Palm Oil Multi-Bill OCR Workspace -->
+        <div id="ocrPalmWrap" class="hidden">
+          <div class="ocr-upload-box">
+            <div class="ocr-pick-row">
+              <label class="btn btn-income btn-lg ocr-pick-btn">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 21" />
+                </svg>
+                <span>เลือกใบชั่งปาล์ม (เลือกได้หลายใบ!)</span>
+                <input type="file" id="ocrPalmGalleryInput" accept="image/*" multiple hidden />
+              </label>
+
+              <label class="btn btn-secondary btn-lg ocr-pick-btn">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+                <span>ถ่ายรูปใบชั่ง</span>
+                <input type="file" id="ocrPalmCameraInput" accept="image/*" capture="environment" hidden />
+              </label>
+            </div>
+
+            <div id="ocrPalmThumbsWrap" class="ocr-preview-wrap hidden">
+              <div id="ocrPalmThumbs" class="palm-thumbs-grid"></div>
+              <div class="ocr-run-controls">
+                <button type="button" id="runPalmOcrBtn" class="btn btn-income btn-lg" style="flex:1;">
+                  <span>อ่านใบชั่งปาล์มทั้งหมดด้วย AI OCR</span>
+                </button>
+                <button type="button" id="clearPalmOcrBtn" class="btn btn-ghost btn-sm">ล้างรูป</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="ocrPalmResultSection" class="ocr-result-section hidden">
+            <div class="ocr-stats-row">
+              <div class="ocr-stat">
+                <span>จำนวนบิล/เที่ยว</span>
+                <strong id="ocrPalmBillCount">0 บิล</strong>
+              </div>
+              <div class="ocr-stat">
+                <span>น้ำหนักสุทธิรวม</span>
+                <strong id="ocrPalmWeightTotal">0 กก.</strong>
+              </div>
+              <div class="ocr-stat">
+                <span>ราคาเฉลี่ย/กก.</span>
+                <strong id="ocrPalmAvgPrice">฿0.00</strong>
+              </div>
+              <div class="ocr-stat ocr-stat-grand">
+                <span>รายรับรวมทุกบิล</span>
+                <strong id="ocrPalmGrandTotal">฿0.00</strong>
+              </div>
+            </div>
+
+            <div class="ocr-subhead">
+              <h3>ตรวจสอบรายการใบชั่งปาล์ม (แก้ไขได้ทุกช่อง)</h3>
+              <button type="button" id="ocrPalmAddBillBtn" class="btn btn-secondary btn-xs">+ เพิ่มบิลเอง</button>
+            </div>
+            <div id="ocrPalmBillsList" class="ocr-items-list"></div>
+
+            <!-- Optional Cutting Fee Box right inside Palm OCR -->
+            <div class="palm-cutfee-box">
+              <div class="palm-cutfee-head">
+                <strong>บันทึกค่าจ้างตัดปาล์มลง EX_Palm พร้อมกัน (ไม่บังคับ)</strong>
+                <small>ใส่จำนวนเงินเช่น 400 หรือ 500 บาท ระบบจะบันทึกเป็นรายจ่ายสวนปาล์มให้ทันที</small>
+              </div>
+              <div class="ocr-item-grid-money">
+                <div class="ocr-mini-field">
+                  <label>ค่าจ้างตัดปาล์ม (บาท)</label>
+                  <input type="number" id="ocrPalmCutFee" min="0" step="1" inputmode="decimal" placeholder="0 (เว้นว่างถ้ายังไม่จ่าย)" />
+                </div>
+                <div class="ocr-mini-field">
+                  <label>รายละเอียดค่าตัด</label>
+                  <input type="text" id="ocrPalmCutDetails" value="ค่าจ้างตัดปาล์ม" />
+                </div>
+              </div>
+            </div>
+
+            <button type="button" id="ocrPalmBatchSaveBtn" class="btn btn-income btn-full btn-lg">
+              บันทึกบิลปาล์มทั้งหมดลงชีต IN_Palm
+            </button>
+          </div>
+        </div>
       </section>
 
       <!-- Workspace Grid: Quick Entry Form + Charts -->
@@ -589,6 +701,12 @@
           <form id="txForm" class="tx-form">
             <input type="hidden" id="txId" />
 
+            <!-- Business Selector inside Entry Form (lets you record CarCare or Palm anytime) -->
+            <div class="form-biz-switch" id="formBizSwitch">
+              <button type="button" class="form-biz-btn active" data-form-biz="carcare">🚗 คาร์แคร์</button>
+              <button type="button" class="form-biz-btn" data-form-biz="palm">🌴 ปาล์มน้ำมัน</button>
+            </div>
+
             <div class="type-switch" role="radiogroup" aria-label="ประเภทรายการ">
               <button type="button" class="type-btn active-income" id="typeIncomeBtn" data-type="income">
                 + รายรับ (IN_Car)
@@ -596,6 +714,30 @@
               <button type="button" class="type-btn" id="typeExpenseBtn" data-type="expense">
                 - รายจ่าย (EX_Car)
               </button>
+            </div>
+
+            <!-- Palm-specific Weighbridge Fields (shown when Palm Income is selected) -->
+            <div id="palmIncomeFields" class="palm-fields-box hidden">
+              <div class="palm-grid-2">
+                <div class="form-group">
+                  <label for="txPalmWeight">น้ำหนักสุทธิ (กก.)</label>
+                  <input type="number" id="txPalmWeight" inputmode="decimal" step="0.1" min="0" placeholder="เช่น 120" />
+                </div>
+                <div class="form-group">
+                  <label for="txPalmPriceKg">ราคา / กก. (บาท)</label>
+                  <input type="number" id="txPalmPriceKg" inputmode="decimal" step="0.01" min="0" placeholder="เช่น 7.10" />
+                </div>
+              </div>
+              <div class="palm-grid-2">
+                <div class="form-group">
+                  <label for="txPalmBillNo">เลขที่ใบชั่ง (ไม่บังคับ)</label>
+                  <input type="text" id="txPalmBillNo" placeholder="เช่น 6791" />
+                </div>
+                <div class="form-group">
+                  <label for="txPalmLarn">ลานเท</label>
+                  <input type="text" id="txPalmLarn" value="บ่าว-ฝน ลานเท" placeholder="ชื่อลานเท" />
+                </div>
+              </div>
             </div>
 
             <div class="amount-hero-box">
@@ -615,6 +757,7 @@
               <div class="quick-amount-chips" id="quickAmountChips">
                 <button type="button" class="amt-chip" data-add="100">+100</button>
                 <button type="button" class="amt-chip" data-add="300">+300</button>
+                <button type="button" class="amt-chip" data-add="400">+400</button>
                 <button type="button" class="amt-chip" data-add="500">+500</button>
                 <button type="button" class="amt-chip" data-add="1000">+1,000</button>
                 <button type="button" class="amt-chip amt-chip-clear" data-add="clear">ล้าง</button>
@@ -885,14 +1028,28 @@
               <span class="sheet-dot income"></span>
               <div>
                 <strong>IN_Car (gid=0)</strong>
-                <small>รายรับรายวัน + สูตร 60/30/10</small>
+                <small>รายรับคาร์แคร์ + สูตร 60/30/10</small>
               </div>
             </a>
             <a id="modalExpenseSheetLink" href="#" target="_blank" rel="noopener noreferrer" class="sheet-link-card">
               <span class="sheet-dot expense"></span>
               <div>
                 <strong>EX_Car (gid=2102423316)</strong>
-                <small>รายจ่ายตามหมวดหมู่</small>
+                <small>รายจ่ายคาร์แคร์</small>
+              </div>
+            </a>
+            <a id="modalPalmIncomeSheetLink" href="#" target="_blank" rel="noopener noreferrer" class="sheet-link-card">
+              <span class="sheet-dot income"></span>
+              <div>
+                <strong>IN_Palm (ปาล์มน้ำมัน)</strong>
+                <small>ใบชั่งรายรับปาล์ม (หลายบิล/วัน)</small>
+              </div>
+            </a>
+            <a id="modalPalmExpenseSheetLink" href="#" target="_blank" rel="noopener noreferrer" class="sheet-link-card">
+              <span class="sheet-dot expense"></span>
+              <div>
+                <strong>EX_Palm (ปาล์มน้ำมัน)</strong>
+                <small>ค่าจ้างตัด ปุ๋ย ยา ดูแลสวน</small>
               </div>
             </a>
           </div>
