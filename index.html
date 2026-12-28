@@ -96,10 +96,7 @@
         </div>
 
         <div class="login-options">
-          <label class="checkbox-label">
-            <input type="checkbox" id="rememberMe" checked />
-            <span>จำการเข้าสู่ระบบ (7 วัน)</span>
-          </label>
+          <span class="session-policy-note">ล็อกอัตโนมัติเมื่อไม่ใช้งาน 120 นาที</span>
           <button type="button" id="toggleLoginApiBtn" class="link-btn">ตั้งค่า Google Sheets</button>
         </div>
 
@@ -259,42 +256,67 @@
         </div>
       </section>
 
+      <!-- Owner's Real Net Income Hero Card (CEO 60% before & after expenses) -->
+      <section class="owner-hero-card" data-panel="overview" aria-label="สรุปรายได้สุทธิของคุณ (60%)">
+        <div class="owner-hero-top">
+          <div>
+            <span class="owner-hero-eyebrow">รายได้จริงของคุณ (CEO 60% หักค่าใช้จ่ายทั้งหมด)</span>
+            <div class="owner-hero-net" id="ownerNetAfter">฿0.00</div>
+          </div>
+          <span class="owner-hero-badge" id="ownerNetPeriodBadge">เดือนนี้</span>
+        </div>
+        <div class="owner-hero-breakdown">
+          <div class="owner-stat">
+            <span>ก่อนหัก (CEO 60%)</span>
+            <strong id="ownerBeforeExp">฿0.00</strong>
+          </div>
+          <div class="owner-stat owner-stat-exp">
+            <span>หัก ค่าใช้จ่าย (EX_Car)</span>
+            <strong id="ownerTotalExp">-฿0.00</strong>
+          </div>
+          <div class="owner-stat owner-stat-margin">
+            <span>คงเหลือสุทธิ (%)</span>
+            <strong id="ownerNetPct">0.0%</strong>
+          </div>
+        </div>
+      </section>
+
       <!-- KPI Summary Cards -->
       <section class="kpi-grid" data-panel="overview" aria-label="สรุปยอดการเงิน">
         <article class="kpi-card kpi-income">
           <div class="kpi-head">
-            <span class="kpi-label">รายรับรวม</span>
+            <span class="kpi-label">รายรับร้าน (100%)</span>
             <span class="kpi-badge badge-income">IN_Car</span>
           </div>
           <div class="kpi-value" id="kpiIncome">฿0.00</div>
           <div class="kpi-sub" id="kpiIncomeCount">0 วัน</div>
         </article>
 
+        <article class="kpi-card kpi-net">
+          <div class="kpi-head">
+            <span class="kpi-label">ส่วนแบ่งคุณ 60% (ก่อนหัก)</span>
+            <span class="kpi-badge badge-income">CEO</span>
+          </div>
+          <div class="kpi-value" id="kpiCeoGross">฿0.00</div>
+          <div class="kpi-sub" id="kpiDailyAvg">เฉลี่ยรับร้าน ฿0/วัน</div>
+        </article>
+
         <article class="kpi-card kpi-expense">
           <div class="kpi-head">
-            <span class="kpi-label">รายจ่ายรวม</span>
+            <span class="kpi-label">ค่าใช้จ่ายรวม</span>
             <span class="kpi-badge badge-expense">EX_Car</span>
           </div>
           <div class="kpi-value" id="kpiExpense">฿0.00</div>
           <div class="kpi-sub" id="kpiExpenseCount">0 รายการ</div>
         </article>
 
-        <article class="kpi-card kpi-net">
+        <article class="kpi-card kpi-count">
           <div class="kpi-head">
-            <span class="kpi-label">คงเหลือสุทธิ</span>
+            <span class="kpi-label">สุทธิของคุณ (หลังหัก)</span>
             <span class="kpi-badge badge-neutral" id="kpiMarginBadge">0%</span>
           </div>
           <div class="kpi-value" id="kpiNet">฿0.00</div>
-          <div class="kpi-sub">รายรับหักรายจ่าย</div>
-        </article>
-
-        <article class="kpi-card kpi-count">
-          <div class="kpi-head">
-            <span class="kpi-label">รายการทั้งหมด</span>
-            <span class="kpi-badge badge-neutral" id="kpiPeriodLabel">เดือนนี้</span>
-          </div>
-          <div class="kpi-value" id="kpiTotalCount">0</div>
-          <div class="kpi-sub" id="kpiDailyAvg">เฉลี่ยรับ ฿0/วัน</div>
+          <div class="kpi-sub" id="kpiNetSub">60% หักรายจ่าย • <span id="kpiTotalCount">0</span> รายการ</div>
         </article>
       </section>
 
@@ -311,6 +333,51 @@
         <div class="split-item split-team">
           <span class="split-label">Team (10%)</span>
           <strong class="split-val" id="splitTeamVal">฿0.00</strong>
+        </div>
+      </section>
+
+      <!-- Annual Yearly Summary Card (ดูสรุปยอดทั้งปี: 60% ก่อนหัก / หลังหัก) -->
+      <section id="annualSummaryCard" class="card annual-card" data-panel="overview" aria-label="สรุปยอดรายปี">
+        <div class="card-header annual-header">
+          <div>
+            <h2>สรุปยอดทั้งปี (รายได้ 60% ก่อนหัก - หลังหักค่าใช้จ่าย)</h2>
+            <p class="card-hint" id="annualSubtitle">เลือกดูสรุปแต่ละเดือนทั้งปี หรือเทียบภาพรวมทุกปี</p>
+          </div>
+          <select id="annualYearSelect" class="annual-year-select" aria-label="เลือกปีสรุปยอด"></select>
+        </div>
+
+        <div class="annual-kpi-row">
+          <div class="annual-kpi">
+            <span>รายรับร้านรวม (100%)</span>
+            <strong id="annShopIncome">฿0.00</strong>
+          </div>
+          <div class="annual-kpi annual-kpi-ceo">
+            <span>ของคุณ 60% (ก่อนหัก)</span>
+            <strong id="annCeoBefore">฿0.00</strong>
+          </div>
+          <div class="annual-kpi annual-kpi-exp">
+            <span>ค่าใช้จ่ายรวม (EX_Car)</span>
+            <strong id="annExpense">-฿0.00</strong>
+          </div>
+          <div class="annual-kpi annual-kpi-net">
+            <span>สุทธิของคุณ (หลังหัก)</span>
+            <strong id="annCeoAfter">฿0.00</strong>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="tx-table annual-table">
+            <thead>
+              <tr>
+                <th id="annPeriodColHead">เดือน</th>
+                <th class="text-right">รายรับร้าน (100%)</th>
+                <th class="text-right">60% ก่อนหัก</th>
+                <th class="text-right">ค่าใช้จ่าย</th>
+                <th class="text-right">สุทธิ 60% หลังหัก</th>
+              </tr>
+            </thead>
+            <tbody id="annualTableBody"></tbody>
+          </table>
         </div>
       </section>
 
