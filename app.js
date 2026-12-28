@@ -5,14 +5,18 @@
     API_URL: 'carcare_ledger_api_url',
     SESSION: 'carcare_ledger_session',
     LOCAL_DATA: 'carcare_ledger_local_transactions_v2',
-    LOCKOUT: 'carcare_ledger_login_lockout'
+    LOCKOUT: 'carcare_ledger_login_lockout',
+    BIOMETRIC: 'carcare_ledger_biometric_v1',
+    BIO_PROMO_DISMISSED: 'carcare_ledger_bio_promo_dismissed',
+    LOCAL_GEMINI_KEY: 'carcare_ledger_local_gemini_key',
+    OCR_MODEL: 'carcare_ledger_ocr_model'
   };
 
   const state = {
     apiUrl: '',
     session: null,
     transactions: [],
-    mobileTab: 'overview', // 'overview' | 'entry' | 'history'
+    mobileTab: 'overview', // 'overview' | 'entry' | 'ocr' | 'history'
     formType: 'income',    // 'income' (IN_Car) | 'expense' (EX_Car)
     editingId: null,
     period: 'this_month',
@@ -24,12 +28,21 @@
     pieMode: 'expense',    // 'expense' | 'split'
     pendingDelete: null,
     trendChart: null,
-    categoryChart: null
+    categoryChart: null,
+    // Biometric state
+    bioSupported: false,
+    bioData: null, // { credentialId, deviceSecret, mode, deviceName, createdAt }
+    // OCR state
+    serverOcrConfigured: false,
+    ocrImageBase64: '',
+    ocrMimeType: 'image/jpeg',
+    ocrItems: [],
+    ocrWritten: { grand: 0, cash: 0, transfer: 0, notes: '' }
   };
 
   const $ = (id) => document.getElementById(id);
 
-  /* ==================== Pure JS SHA-256 Fallback (works on file:// & https://) ==================== */
+  /* ==================== Pure JS SHA-256 Fallback ==================== */
   function sha256Fallback(ascii) {
     function rightRotate(value, amount) {
       return (value >>> amount) | (value << (32 - amount));
@@ -115,6 +128,23 @@
     return sha256Fallback(str);
   }
 
+  /* ==================== Base64URL Helpers (WebAuthn) ==================== */
+  function bufToB64Url(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function b64UrlToBuf(b64url) {
+    const pad = '='.repeat((4 - (b64url.length % 4)) % 4);
+    const b64 = (b64url + pad).replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
   /* ==================== Utilities ==================== */
   function escapeHtml(str) {
     return String(str == null ? '' : str)
@@ -131,10 +161,7 @@
 
   function todayIso() {
     const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
   function formatCurrency(num) {
@@ -154,6 +181,18 @@
     return `${d} ${months[m]} ${y + 543}`;
   }
 
+  function detectDeviceName() {
+    const ua = navigator.userAgent || '';
+    if (/SM-S928|S24 Ultra/i.test(ua)) return 'Samsung Galaxy S24 Ultra';
+    if (/Samsung|SM-/i.test(ua)) return 'Samsung Galaxy';
+    if (/Android/i.test(ua)) return 'Android Phone';
+    if (/iPhone/i.test(ua)) return 'iPhone';
+    if (/iPad/i.test(ua)) return 'iPad';
+    if (/Windows/i.test(ua)) return 'Windows PC';
+    if (/Mac/i.test(ua)) return 'Mac';
+    return 'Mobile Device';
+  }
+
   function showToast(message, type = 'info') {
     const container = $('toastContainer');
     const el = document.createElement('div');
@@ -165,7 +204,7 @@
       el.style.transform = 'translateY(8px)';
       el.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
       setTimeout(() => el.remove(), 220);
-    }, 3200);
+    }, 3400);
   }
 
   function setLoading(active, text = 'กำลังดำเนินการ...') {
@@ -188,7 +227,6 @@
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    // Re-resize Chart.js cleanly when returning to Overview tab on mobile
     if (tab === 'overview') {
       setTimeout(() => {
         if (state.trendChart) state.trendChart.resize();
@@ -222,7 +260,7 @@
     try {
       json = JSON.parse(text);
     } catch (e) {
-      throw new Error('ผลลัพธ์จาก Apps Script ไม่ถูกต้อง กรุณาตรวจสอบว่า Deploy เป็น Web App และตั้งค่า Who has access = Anyone');
+      throw new Error('ผลลัพธ์จาก Apps Script ไม่ถูกต้อง กรุณาตรวจสอบการ Deploy');
     }
     if (!json.ok) {
       const err = new Error(json.error || 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์');
@@ -271,6 +309,283 @@
     sessionStorage.removeItem(STORAGE_KEYS.SESSION);
   }
 
+  function loadBiometricData() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.BIOMETRIC);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveBiometricData(data) {
+    if (data) localStorage.setItem(STORAGE_KEYS.BIOMETRIC, JSON.stringify(data));
+    else localStorage.removeItem(STORAGE_KEYS.BIOMETRIC);
+    state.bioData = data;
+    updateBiometricUI();
+  }
+
+  /* ==================== WebAuthn Biometric (Fingerprint) ==================== */
+  async function checkBiometricSupport() {
+    const secureOk = window.isSecureContext && location.protocol !== 'file:';
+    if (!secureOk || !window.PublicKeyCredential || !navigator.credentials) {
+      state.bioSupported = false;
+      updateBiometricUI();
+      return;
+    }
+    try {
+      const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      state.bioSupported = Boolean(available);
+    } catch (e) {
+      state.bioSupported = false;
+    }
+    updateBiometricUI();
+  }
+
+  function updateBiometricUI() {
+    const expectedMode = isSheetsMode() ? 'sheets' : 'local';
+    const hasBio = Boolean(state.bioData && state.bioData.credentialId && state.bioData.mode === expectedMode);
+
+    // Login screen big Fingerprint button
+    const bioBox = $('biometricLoginBox');
+    if (bioBox) {
+      bioBox.classList.toggle('hidden', !(state.bioSupported && hasBio));
+      if (hasBio && $('biometricDeviceHint')) {
+        $('biometricDeviceHint').textContent = `ปลดล็อกด้วยลายนิ้วมือ (${state.bioData.deviceName || 'อุปกรณ์นี้'})`;
+      }
+    }
+
+    // Topbar Lock button
+    if ($('lockAppBtn')) {
+      $('lockAppBtn').classList.toggle('hidden', !hasBio);
+    }
+
+    // Promo banner on Overview
+    const promo = $('biometricPromoBanner');
+    if (promo) {
+      const dismissed = localStorage.getItem(STORAGE_KEYS.BIO_PROMO_DISMISSED) === '1';
+      promo.classList.toggle('hidden', !state.bioSupported || hasBio || dismissed);
+    }
+
+    // Settings Modal Biometric Status
+    const statusBox = $('bioSettingsStatus');
+    const enableBtn = $('enableBioBtn');
+    const disableBtn = $('disableBioBtn');
+    if (statusBox) {
+      if (!state.bioSupported) {
+        statusBox.className = 'settings-info-box';
+        statusBox.textContent = location.protocol === 'file:'
+          ? 'ไม่รองรับเมื่อเปิดผ่าน file:// กรุณาเปิดผ่านลิงก์ HTTPS (arnopparat.github.io) บนมือถือของคุณ'
+          : 'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับตัวสแกนลายนิ้วมือ (WebAuthn Platform Authenticator)';
+        if (enableBtn) enableBtn.disabled = true;
+        if (disableBtn) disableBtn.classList.add('hidden');
+      } else if (hasBio) {
+        statusBox.className = 'settings-info-box ok';
+        statusBox.textContent = `เปิดใช้งานสแกนลายนิ้วมือแล้วบน ${state.bioData.deviceName || 'เครื่องนี้'} (ลงทะเบียนเมื่อ ${state.bioData.createdAt || '-'})`;
+        if (enableBtn) { enableBtn.disabled = false; enableBtn.textContent = 'ลงทะเบียนลายนิ้วมือใหม่'; }
+        if (disableBtn) disableBtn.classList.remove('hidden');
+      } else {
+        statusBox.className = 'settings-info-box';
+        statusBox.textContent = `พร้อมใช้งาน! อุปกรณ์นี้ (${detectDeviceName()}) รองรับสแกนลายนิ้วมือแบบแอปธนาคาร`;
+        if (enableBtn) { enableBtn.disabled = false; enableBtn.textContent = 'เปิดใช้งานสแกนลายนิ้วมือเครื่องนี้'; }
+        if (disableBtn) disableBtn.classList.add('hidden');
+      }
+    }
+  }
+
+  async function enableBiometricOnThisDevice() {
+    if (!state.bioSupported) {
+      showToast('กรุณาเปิดเว็บผ่าน HTTPS บนมือถือที่ตั้งค่าลายนิ้วมือไว้แล้ว', 'error');
+      return;
+    }
+
+    setLoading(true, 'กรุณาสแกนลายนิ้วมือเพื่อยืนยันการเปิดใช้งาน...');
+    try {
+      const challenge = new Uint8Array(32);
+      crypto.getRandomValues(challenge);
+      const userId = new TextEncoder().encode('carcare-admin-v1');
+      const deviceName = detectDeviceName();
+
+      const credential = await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: '9/1 CarCare Ledger', id: location.hostname },
+          user: { id: userId, name: window.APP_CONFIG.AUTH.USERNAME || 'admin', displayName: '9/1 CarCare Admin' },
+          pubKeyCredParams: [
+            { alg: -7, type: 'public-key' },   // ES256 (Android / Samsung / iOS)
+            { alg: -257, type: 'public-key' }  // RS256 fallback
+          ],
+          authenticatorSelection: {
+            authenticatorAttachment: 'platform',
+            userVerification: 'required',
+            residentKey: 'preferred'
+          },
+          timeout: 60000,
+          attestation: 'none'
+        }
+      });
+
+      if (!credential || !credential.rawId) {
+        throw new Error('ยกเลิกการลงทะเบียนลายนิ้วมือ');
+      }
+
+      const credentialId = bufToB64Url(credential.rawId);
+      const nowLabel = new Date().toLocaleString('th-TH');
+
+      if (isSheetsMode()) {
+        const res = await apiCall({
+          action: 'register_biometric',
+          token: state.session.token,
+          credentialId,
+          deviceName
+        });
+        saveBiometricData({
+          mode: 'sheets',
+          credentialId: res.credentialId,
+          deviceSecret: res.deviceSecret,
+          deviceName: res.deviceName || deviceName,
+          createdAt: nowLabel
+        });
+      } else {
+        saveBiometricData({
+          mode: 'local',
+          credentialId,
+          deviceSecret: 'local-bio',
+          deviceName,
+          createdAt: nowLabel
+        });
+      }
+
+      localStorage.removeItem(STORAGE_KEYS.BIO_PROMO_DISMISSED);
+      showToast('เปิดใช้งานสแกนลายนิ้วมือเรียบร้อยแล้ว! ครั้งต่อไปแตะสแกนเข้าได้เลย', 'success');
+    } catch (err) {
+      if (err && err.name === 'NotAllowedError') {
+        showToast('ยกเลิกการสแกนลายนิ้วมือ', 'error');
+      } else if (err && String(err.message || '').includes('ไม่รองรับคำสั่ง: register_biometric')) {
+        showToast('กรุณาอัปเดตโค้ด Code.gs ใน Google Apps Script เป็นเวอร์ชันใหม่ (New version) ก่อนครับ', 'error');
+      } else {
+        showToast(err.message || 'ไม่สามารถเปิดใช้งานลายนิ้วมือได้', 'error');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function loginWithBiometric() {
+    showLoginError('');
+    const bio = state.bioData;
+    if (!state.bioSupported || !bio || !bio.credentialId) {
+      showLoginError('ยังไม่ได้ตั้งค่าลายนิ้วมือบนเครื่องนี้ กรุณาเข้าสู่ระบบด้วยรหัสผ่าน');
+      return;
+    }
+
+    const btn = $('biometricLoginBtn');
+    btn.disabled = true;
+
+    try {
+      let challengeBytes;
+      let challengeId = '';
+
+      if (isSheetsMode()) {
+        setLoading(true, 'กำลังเตรียมการยืนยันลายนิ้วมือ...');
+        const chRes = await apiCall({ action: 'biometric_challenge' });
+        challengeId = chRes.challengeId;
+        challengeBytes = b64UrlToBuf(chRes.challenge);
+        setLoading(false);
+      } else {
+        challengeBytes = new Uint8Array(32);
+        crypto.getRandomValues(challengeBytes);
+      }
+
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge: challengeBytes,
+          rpId: location.hostname,
+          allowCredentials: [
+            { id: b64UrlToBuf(bio.credentialId), type: 'public-key' }
+          ],
+          userVerification: 'required',
+          timeout: 60000
+        }
+      });
+
+      if (!assertion || !assertion.response) {
+        throw new Error('การยืนยันลายนิ้วมือไม่สำเร็จ');
+      }
+
+      if (isSheetsMode()) {
+        setLoading(true, 'กำลังเข้าสู่ระบบ...');
+        const res = await apiCall({
+          action: 'biometric_login',
+          challengeId,
+          credentialId: bio.credentialId,
+          deviceSecret: bio.deviceSecret,
+          clientDataJSON: bufToB64Url(assertion.response.clientDataJSON),
+          authenticatorData: bufToB64Url(assertion.response.authenticatorData)
+        });
+        state.session = {
+          mode: 'sheets',
+          user: res.user,
+          token: res.token,
+          expiresAt: res.expiresAt
+        };
+        state.serverOcrConfigured = Boolean(res.ocrConfigured);
+        saveSession(state.session, true);
+      } else {
+        state.session = {
+          mode: 'local',
+          user: window.APP_CONFIG.AUTH.USERNAME || 'admin',
+          token: 'local-session',
+          expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000
+        };
+        saveSession(state.session, true);
+      }
+
+      setLoading(false);
+      showToast('ยืนยันลายนิ้วมือสำเร็จ', 'success');
+      enterApp();
+    } catch (err) {
+      setLoading(false);
+      if (err && err.name === 'NotAllowedError') {
+        showLoginError('ยกเลิกการสแกนลายนิ้วมือ หรือสแกนไม่ผ่าน กรุณาลองใหม่');
+      } else if (err && err.code === 'DEVICE_REVOKED') {
+        saveBiometricData(null);
+        showLoginError(err.message);
+      } else {
+        showLoginError(err.message || 'ไม่สามารถเข้าสู่ระบบด้วยลายนิ้วมือได้ กรุณาใช้รหัสผ่าน');
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function disableBiometricOnThisDevice() {
+    const bio = state.bioData;
+    if (isSheetsMode() && bio && bio.credentialId && state.session) {
+      try {
+        await apiCall({ action: 'revoke_biometric', token: state.session.token, credentialId: bio.credentialId });
+      } catch (e) {}
+    }
+    saveBiometricData(null);
+    showToast('ปิดการใช้งานลายนิ้วมือบนเครื่องนี้แล้ว', 'success');
+  }
+
+  async function revokeAllBiometrics() {
+    if (!confirm('ยืนยันยกเลิกการลงทะเบียนลายนิ้วมือของทุกอุปกรณ์?')) return;
+    if (isSheetsMode() && state.session) {
+      setLoading(true, 'กำลังยกเลิกสิทธิ์ทุกอุปกรณ์...');
+      try {
+        await apiCall({ action: 'revoke_all_biometrics', token: state.session.token });
+      } catch (err) {
+        setLoading(false);
+        return showToast(err.message || 'ยกเลิกไม่สำเร็จ', 'error');
+      }
+      setLoading(false);
+    }
+    saveBiometricData(null);
+    showToast('ยกเลิกลายนิ้วมือทุกเครื่องเรียบร้อยแล้ว', 'success');
+  }
+
   /* ==================== Login Lockout ==================== */
   function getLockoutState() {
     try {
@@ -295,7 +610,7 @@
     localStorage.removeItem(STORAGE_KEYS.LOCKOUT);
   }
 
-  /* ==================== Auth Flow ==================== */
+  /* ==================== Password Auth Flow ==================== */
   function updateConnectionIndicators() {
     const live = isSheetsMode();
     $('loginModeBanner').className = `mode-banner ${live ? 'mode-sheets' : 'mode-local'}`;
@@ -350,6 +665,7 @@
         const res = await apiCall({ action: 'login', username, authHash, remember });
         resetLoginFailure();
         state.session = { mode: 'sheets', user: res.user, token: res.token, expiresAt: res.expiresAt };
+        state.serverOcrConfigured = Boolean(res.ocrConfigured);
         saveSession(state.session, remember);
       } else {
         if (username !== cfg.AUTH.USERNAME || authHash !== cfg.AUTH.LOCAL_HASH) {
@@ -380,6 +696,7 @@
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
     updateConnectionIndicators();
+    updateBiometricUI();
     showLoginError(reason || '');
   }
 
@@ -387,8 +704,535 @@
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
     updateConnectionIndicators();
+    updateBiometricUI();
     setMobileTab('overview');
     await loadTransactions();
+    refreshOcrStatus();
+  }
+
+  /* ==================== AI OCR Scanner (Handwritten Weekly Notebook -> IN_Car) ==================== */
+  function getLocalGeminiKey() {
+    return (localStorage.getItem(STORAGE_KEYS.LOCAL_GEMINI_KEY) || '').trim();
+  }
+
+  function isOcrReady() {
+    return state.serverOcrConfigured || Boolean(getLocalGeminiKey());
+  }
+
+  async function refreshOcrStatus() {
+    if (isSheetsMode() && state.session && state.session.token) {
+      try {
+        const res = await apiCall({ action: 'ocr_status', token: state.session.token });
+        state.serverOcrConfigured = Boolean(res.configured);
+        if (res.model && $('ocrModelSelect')) $('ocrModelSelect').value = res.model;
+      } catch (e) {
+        // Apps Script may still be on v1; local key fallback still works!
+      }
+    }
+    updateOcrStatusUI();
+  }
+
+  function updateOcrStatusUI() {
+    const ready = isOcrReady();
+    const pill = $('ocrKeyStatusPill');
+    const prompt = $('ocrSetupPrompt');
+    const settingsBox = $('ocrSettingsStatus');
+
+    if (pill) {
+      pill.textContent = state.serverOcrConfigured
+        ? 'AI OCR พร้อม (Server)'
+        : (getLocalGeminiKey() ? 'AI OCR พร้อม (เครื่องนี้)' : 'ยังไม่ตั้งค่า OCR Key');
+      pill.className = `kpi-badge ${ready ? 'badge-income' : 'badge-neutral'}`;
+    }
+    if (prompt) prompt.classList.toggle('hidden', ready);
+
+    if (settingsBox) {
+      if (state.serverOcrConfigured) {
+        settingsBox.className = 'settings-info-box ok';
+        settingsBox.textContent = 'ตั้งค่า Gemini API Key บน Google Apps Script แล้ว (ใช้งานได้ทุกเครื่อง)';
+      } else if (getLocalGeminiKey()) {
+        settingsBox.className = 'settings-info-box ok';
+        settingsBox.textContent = 'ตั้งค่า Gemini API Key บนเครื่องนี้แล้ว (พร้อมสแกนรูปได้ทันที)';
+      } else {
+        settingsBox.className = 'settings-info-box';
+        settingsBox.textContent = 'ยังไม่ได้ตั้งค่า Gemini API Key (ขอฟรีได้จาก Google AI Studio)';
+      }
+    }
+  }
+
+  async function saveGeminiKeyFromSettings() {
+    const key = $('settingsGeminiKey').value.trim();
+    if (!key) return showToast('กรุณาวาง Gemini API Key ก่อนกดบันทึก', 'error');
+
+    const model = $('ocrModelSelect') ? $('ocrModelSelect').value : 'gemini-helium';
+    if (isSheetsMode() && state.session) {
+      setLoading(true, 'กำลังบันทึก Gemini API Key อย่างปลอดภัย...');
+      try {
+        await apiCall({ action: 'set_ocr_config', token: state.session.token, apiKey: key, model });
+        state.serverOcrConfigured = true;
+        localStorage.removeItem(STORAGE_KEYS.LOCAL_GEMINI_KEY);
+        $('settingsGeminiKey').value = '';
+        updateOcrStatusUI();
+        showToast('บันทึก Gemini API Key ลง Google Apps Script เรียบร้อย (ใช้ได้ทุกเครื่อง)', 'success');
+      } catch (err) {
+        // Fallback: save locally on this phone so OCR works immediately even before redeploying Code.gs v2
+        localStorage.setItem(STORAGE_KEYS.LOCAL_GEMINI_KEY, key);
+        $('settingsGeminiKey').value = '';
+        updateOcrStatusUI();
+        showToast('บันทึก Key ไว้ในเครื่องนี้เรียบร้อย (หากต้องการใช้ร่วมทุกเครื่อง ให้ Deploy Code.gs เวอร์ชันใหม่)', 'success');
+      } finally {
+        setLoading(false);
+      }
+    } else {
+      localStorage.setItem(STORAGE_KEYS.LOCAL_GEMINI_KEY, key);
+      $('settingsGeminiKey').value = '';
+      updateOcrStatusUI();
+      showToast('บันทึก Gemini API Key ในเครื่องนี้เรียบร้อยแล้ว', 'success');
+    }
+  }
+
+  async function clearGeminiKeyFromSettings() {
+    localStorage.removeItem(STORAGE_KEYS.LOCAL_GEMINI_KEY);
+    if (isSheetsMode() && state.session && state.serverOcrConfigured) {
+      try {
+        await apiCall({ action: 'set_ocr_config', token: state.session.token, clearKey: true });
+      } catch (e) {}
+    }
+    state.serverOcrConfigured = false;
+    updateOcrStatusUI();
+    showToast('ลบ Gemini API Key เรียบร้อยแล้ว', 'success');
+  }
+
+  function compressImageFile(file, maxDim = 1800, quality = 0.88) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('ไฟล์นี้ไม่ใช่รูปภาพที่รองรับ'));
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          const base64 = dataUrl.split(',')[1];
+          resolve({ dataUrl, base64, mimeType: 'image/jpeg' });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleOcrImageSelected(file) {
+    if (!file) return;
+    setLoading(true, 'กำลังปรับขนาดรูปภาพให้คมชัดและอัปโหลดไว...');
+    try {
+      const { dataUrl, base64, mimeType } = await compressImageFile(file);
+      state.ocrImageBase64 = base64;
+      state.ocrMimeType = mimeType;
+      $('ocrPreviewImg').src = dataUrl;
+      $('ocrPreviewWrap').classList.remove('hidden');
+      $('ocrResultSection').classList.add('hidden');
+      showToast('เลือกรูปแล้ว กด "อ่านตารางด้วย AI OCR" ได้เลยครับ', 'success');
+    } catch (err) {
+      showToast(err.message || 'เปิดรูปไม่สำเร็จ', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function runDirectBrowserGeminiOcr(apiKey, model, imageBase64, mimeType) {
+    const prompt = [
+      'คุณคือผู้เชี่ยวชาญอ่านลายมือภาษาไทยจากสมุดบันทึกรายรับประจำสัปดาห์ของร้านคาร์แคร์ (9/1 คาร์แคร์)',
+      'จงอ่านข้อมูลทุกแถวจากตารางในรูปภาพอย่างละเอียดและแม่นยำ:',
+      '1. โครงสร้างตารางมี 4 คอลัมน์: วันที่ (ว-ด-ป), รายการ (เช่น ล้างอัดฉีด กะบะ 4 ประตู, ล้างสีดูดฝุ่น เก๋งเล็ก, ล้างอัดฉีด มอไซค์ 2 คัน), และอีก 2 คอลัมน์คือเงิน "สด" และเงิน "โอน"',
+      '2. สำคัญมาก: ตรวจสอบหัวคอลัมน์ด้านบนให้ดีว่าคอลัมน์ที่ 3 คือ "สด" หรือ "โอน" และคอลัมน์ที่ 4 คือ "โอน" หรือ "สด" (บางหน้าเขียน สด|โอน แต่บางหน้าเขียน โอน|สด)',
+      '3. การแปลงวันที่ พ.ศ. เป็น ค.ศ. (YYYY-MM-DD): ตัวอย่าง 1-12-69 คือ 2569 -> 2026-12-01 (สูตร ค.ศ. = 1957 + เลขปี 2 หลัก เช่น 68=2025, 69=2026, 70=2027)',
+      '4. แถวที่ช่องวันที่ว่าง ให้ใช้วันที่เดียวกับแถวด้านบนล่าสุด (ditto)',
+      '5. หากมีรอยขีดฆ่า/ขีดทับ ให้ข้ามข้อความที่ขีดฆ่าและอ่านเฉพาะตัวเลข/ข้อความสุดท้ายที่ถูกต้อง',
+      '6. ระบุจำนวนคัน (cars) ของแต่ละแถว (ปกติ 1 คัน แต่ถ้าเขียนเช่น "2 คัน" ให้ใส่ 2)',
+      '7. อ่านตัวเลขสรุปท้ายตารางที่ผู้จัดการเขียนด้วยมือ: ยอดรวมทั้งหมด (writtenGrandTotal), ยอดรวมเงินสด (writtenCashTotal), ยอดรวมเงินโอน (writtenTransferTotal) เพื่อใช้ตรวจสอบความถูกต้อง'
+    ].join('\n');
+
+    const schema = {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              date: { type: 'string' },
+              rawDate: { type: 'string' },
+              item: { type: 'string' },
+              cars: { type: 'integer' },
+              cash: { type: 'number' },
+              transfer: { type: 'number' }
+            },
+            required: ['date', 'item', 'cars', 'cash', 'transfer']
+          }
+        },
+        writtenGrandTotal: { type: 'number' },
+        writtenCashTotal: { type: 'number' },
+        writtenTransferTotal: { type: 'number' },
+        notes: { type: 'string' }
+      },
+      required: ['items', 'writtenGrandTotal', 'writtenCashTotal', 'writtenTransferTotal']
+    };
+
+    const res = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
+      body: JSON.stringify({
+        model,
+        store: false,
+        input: [
+          { type: 'image', data: imageBase64, mime_type: mimeType, resolution: 'high' },
+          { type: 'text', text: prompt }
+        ],
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema
+        }
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error((data.error && data.error.message) || `Gemini Error (HTTP ${res.status})`);
+    }
+
+    let textOut = '';
+    if (Array.isArray(data.steps)) {
+      textOut = data.steps
+        .filter((s) => s.type === 'model_output' && Array.isArray(s.content))
+        .flatMap((s) => s.content)
+        .filter((c) => c.type === 'text' && c.text)
+        .map((c) => c.text)
+        .join('');
+    } else if (Array.isArray(data.outputs)) {
+      textOut = data.outputs.filter((o) => o.type === 'text' && o.text).map((o) => o.text).join('');
+    }
+
+    if (!textOut) throw new Error('AI ไม่ได้ส่งข้อความผลลัพธ์กลับมา');
+    return JSON.parse(textOut);
+  }
+
+  async function runOcrAnalysis() {
+    if (!state.ocrImageBase64) {
+      return showToast('กรุณาเลือกรูปสมุดรายรับก่อน', 'error');
+    }
+    if (!isOcrReady()) {
+      showToast('กรุณาตั้งค่า Gemini API Key ในเมนู ตั้งค่า ก่อนใช้งาน OCR ครับ', 'error');
+      openSettingsModal();
+      return;
+    }
+
+    const model = $('ocrModelSelect').value || 'gemini-helium';
+    localStorage.setItem(STORAGE_KEYS.OCR_MODEL, model);
+
+    setLoading(true, 'AI กำลังอ่านลายมือและสรุปตารางรายรับ (ประมาณ 5–10 วินาที)...');
+    try {
+      let parsed;
+      if (state.serverOcrConfigured && isSheetsMode()) {
+        const res = await apiCall({
+          action: 'ocr_parse',
+          token: state.session.token,
+          imageBase64: state.ocrImageBase64,
+          mimeType: state.ocrMimeType,
+          model
+        });
+        parsed = res.result;
+      } else {
+        const localKey = getLocalGeminiKey();
+        parsed = await runDirectBrowserGeminiOcr(localKey, model, state.ocrImageBase64, state.ocrMimeType);
+      }
+
+      const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+      let lastDate = todayIso();
+      state.ocrItems = rawItems.map((it, idx) => {
+        const d = /^\d{4}-\d{2}-\d{2}$/.test(String(it.date || '')) ? String(it.date) : lastDate;
+        lastDate = d;
+        return {
+          uid: `ocr-${Date.now()}-${idx}`,
+          date: d,
+          item: String(it.item || '').trim() || 'ล้างรถ',
+          cars: Math.max(1, parseInt(it.cars, 10) || 1),
+          cash: round2(Number(it.cash) || 0),
+          transfer: round2(Number(it.transfer) || 0)
+        };
+      });
+
+      state.ocrWritten = {
+        grand: round2(Number(parsed.writtenGrandTotal) || 0),
+        cash: round2(Number(parsed.writtenCashTotal) || 0),
+        transfer: round2(Number(parsed.writtenTransferTotal) || 0),
+        notes: String(parsed.notes || '').trim()
+      };
+
+      $('ocrResultSection').classList.remove('hidden');
+      renderOcrResults();
+      $('ocrResultSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      showToast(`อ่านรายการสำเร็จ ${state.ocrItems.length} แถว! กรุณาตรวจสอบก่อนกดบันทึก`, 'success');
+    } catch (err) {
+      if (err.code === 'OCR_NOT_CONFIGURED') {
+        openSettingsModal();
+      }
+      showToast(err.message || 'อ่านรูปไม่สำเร็จ กรุณาลองใหม่', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function buildOcrDailyGroups() {
+    const includeRemark = $('ocrIncludeRemark') ? $('ocrIncludeRemark').checked : true;
+    const map = new Map();
+
+    for (const row of state.ocrItems) {
+      const d = row.date || todayIso();
+      if (!map.has(d)) {
+        map.set(d, { date: d, cars: 0, cash: 0, transfer: 0, total: 0, details: [] });
+      }
+      const g = map.get(d);
+      const rowTotal = round2((Number(row.cash) || 0) + (Number(row.transfer) || 0));
+      g.cars += Math.max(1, parseInt(row.cars, 10) || 1);
+      g.cash = round2(g.cash + (Number(row.cash) || 0));
+      g.transfer = round2(g.transfer + (Number(row.transfer) || 0));
+      g.total = round2(g.total + rowTotal);
+      g.details.push(`${row.item} ${rowTotal}`);
+    }
+
+    return Array.from(map.values())
+      .sort((a, b) => (a.date < b.date ? -1 : 1))
+      .map((g) => ({
+        ...g,
+        category: 'CarCare',
+        amount: g.total,
+        remark: includeRemark
+          ? `${g.cars} คัน (สด ${g.cash} / โอน ${g.transfer}): ${g.details.join(', ')}`
+          : ''
+      }));
+  }
+
+  function renderOcrResults() {
+    let totalCars = 0, totalCash = 0, totalTransfer = 0;
+    for (const r of state.ocrItems) {
+      totalCars += Math.max(1, parseInt(r.cars, 10) || 1);
+      totalCash = round2(totalCash + (Number(r.cash) || 0));
+      totalTransfer = round2(totalTransfer + (Number(r.transfer) || 0));
+    }
+    const grandTotal = round2(totalCash + totalTransfer);
+
+    $('ocrTotalCars').textContent = `${totalCars.toLocaleString('th-TH')} คัน`;
+    $('ocrTotalCash').textContent = formatCurrency(totalCash);
+    $('ocrTotalTransfer').textContent = formatCurrency(totalTransfer);
+    $('ocrGrandTotal').textContent = formatCurrency(grandTotal);
+
+    // Math Cross-Check Banner
+    const banner = $('ocrVerifyBanner');
+    const w = state.ocrWritten;
+    if (w.grand > 0) {
+      const diff = round2(grandTotal - w.grand);
+      if (Math.abs(diff) < 0.01) {
+        banner.className = 'ocr-verify-banner ok';
+        banner.textContent = `ยอดตรงกับในสมุดเป๊ะ! รวม ${formatCurrency(grandTotal)} (สมุดเขียน = ${formatCurrency(w.grand)} • สด ${formatCurrency(w.cash)} / โอน ${formatCurrency(w.transfer)})`;
+      } else {
+        banner.className = 'ocr-verify-banner warn';
+        banner.textContent = `ยอดที่อ่านได้ (${formatCurrency(grandTotal)}) ต่างจากยอดท้ายสมุด (${formatCurrency(w.grand)}) อยู่ ${formatCurrency(Math.abs(diff))} — กรุณาเช็กและแก้ไขตัวเลขด้านล่างก่อนบันทึก` +
+          (w.notes ? ` • หมายเหตุ AI: ${w.notes}` : '');
+      }
+    } else {
+      banner.className = 'ocr-verify-banner ok';
+      banner.textContent = `อ่านได้ทั้งหมด ${state.ocrItems.length} แถว (${totalCars} คัน) รวม ${formatCurrency(grandTotal)} — กรุณาตรวจสอบความถูกต้องก่อนกดบันทึก`;
+    }
+
+    // Editable Line Items
+    const itemsBox = $('ocrItemsList');
+    if (state.ocrItems.length === 0) {
+      itemsBox.innerHTML = '<div class="m-tx-empty">ไม่มีรายการ กด "+ เพิ่มแถว" เพื่อเพิ่มเอง</div>';
+    } else {
+      itemsBox.innerHTML = state.ocrItems.map((row, idx) => {
+        const rowTotal = round2((Number(row.cash) || 0) + (Number(row.transfer) || 0));
+        return `
+          <div class="ocr-item-card" data-ocr-idx="${idx}">
+            <div class="ocr-item-grid-top">
+              <div class="ocr-mini-field ocr-date-field">
+                <label>วันที่</label>
+                <input type="date" data-ocr-field="date" value="${escapeHtml(row.date)}" />
+              </div>
+              <div class="ocr-mini-field">
+                <label>รายการ / ประเภทรถ</label>
+                <input type="text" data-ocr-field="item" value="${escapeHtml(row.item)}" />
+              </div>
+              <div class="ocr-mini-field">
+                <label>จำนวนคัน</label>
+                <input type="number" min="1" step="1" inputmode="numeric" data-ocr-field="cars" value="${row.cars}" />
+              </div>
+              <button type="button" class="row-action-btn delete" data-ocr-del="${idx}" style="margin-top:14px;">ลบ</button>
+            </div>
+            <div class="ocr-item-grid-money">
+              <div class="ocr-mini-field">
+                <label>เงินสด (บาท)</label>
+                <input type="number" min="0" step="0.01" inputmode="decimal" data-ocr-field="cash" value="${row.cash}" />
+              </div>
+              <div class="ocr-mini-field">
+                <label>เงินโอน (บาท)</label>
+                <input type="number" min="0" step="0.01" inputmode="decimal" data-ocr-field="transfer" value="${row.transfer}" />
+              </div>
+              <div class="ocr-row-total">รวม ${formatCurrency(rowTotal)}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Daily Summary Preview for IN_Car
+    const dailyGroups = buildOcrDailyGroups();
+    const dailyBox = $('ocrDailySummaryList');
+    if (dailyGroups.length === 0) {
+      dailyBox.innerHTML = '<div class="m-tx-empty">ยังไม่มีข้อมูลรายวัน</div>';
+      $('ocrBatchSaveBtn').disabled = true;
+      $('ocrBatchSaveBtn').textContent = 'บันทึกทั้งหมดลงชีต IN_Car';
+      return;
+    }
+
+    $('ocrBatchSaveBtn').disabled = false;
+    $('ocrBatchSaveBtn').textContent = `บันทึกทั้งหมดลงชีต IN_Car (${dailyGroups.length} วัน • รวม ${formatCurrency(grandTotal)})`;
+
+    dailyBox.innerHTML = dailyGroups.map((g) => {
+      const existing = state.transactions.find((t) => t.type === 'income' && t.date === g.date);
+      const ceo = round2(g.total * 0.6);
+      const mgr = round2(g.total * 0.3);
+      const team = round2(g.total * 0.1);
+      return `
+        <div class="ocr-day-card">
+          <div class="ocr-day-top">
+            <div>
+              <strong>${escapeHtml(formatThaiDate(g.date))}</strong>
+              <span class="m-tx-cat" style="margin-left:6px;">${g.cars} คัน • สด ${formatCurrency(g.cash)} / โอน ${formatCurrency(g.transfer)}</span>
+            </div>
+            <div class="ocr-day-amount">+${formatCurrency(g.total)}</div>
+          </div>
+          <div class="split-inline">
+            <span class="split-chip">CEO 60%: ${formatCurrency(ceo)}</span>
+            <span class="split-chip">Mgr 30%: ${formatCurrency(mgr)}</span>
+            <span class="split-chip">Team 10%: ${formatCurrency(team)}</span>
+          </div>
+          ${g.remark ? `<div class="m-tx-remark">Remark: ${escapeHtml(g.remark)}</div>` : ''}
+          ${existing ? `<div class="ocr-day-warn">วันเดิมใน IN_Car มียอดอยู่แล้ว ${formatCurrency(existing.amount)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function saveOcrBatchToSheets() {
+    const dailyGroups = buildOcrDailyGroups();
+    if (dailyGroups.length === 0) return showToast('ไม่มีรายการสำหรับบันทึก', 'error');
+
+    const mergeRadio = document.querySelector('input[name="ocrMergeMode"]:checked');
+    const mergeMode = mergeRadio ? mergeRadio.value : 'replace';
+
+    if (isSheetsMode()) {
+      setLoading(true, `กำลังบันทึก ${dailyGroups.length} วันลงชีต IN_Car...`);
+      try {
+        try {
+          await apiCall({
+            action: 'batch_add_income',
+            token: state.session.token,
+            mergeMode,
+            entries: dailyGroups.map((g) => ({
+              date: g.date,
+              category: g.category,
+              amount: g.total,
+              remark: g.remark,
+              mergeMode
+            }))
+          });
+        } catch (batchErr) {
+          // Fallback for Apps Script v1 if user hasn't redeployed Code.gs v2 yet
+          if (String(batchErr.message || '').includes('ไม่รองรับคำสั่ง: batch_add_income')) {
+            for (const g of dailyGroups) {
+              await apiCall({
+                action: 'add',
+                token: state.session.token,
+                transaction: {
+                  type: 'income',
+                  date: g.date,
+                  category: g.category,
+                  amount: g.total,
+                  remark: g.remark,
+                  mergeMode
+                }
+              });
+            }
+          } else {
+            throw batchErr;
+          }
+        }
+
+        showToast(`บันทึกรายรับ ${dailyGroups.length} วันลงชีต IN_Car เรียบร้อยแล้ว!`, 'success');
+        clearOcrWorkspace();
+        await loadTransactions();
+        setMobileTab('overview');
+      } catch (err) {
+        if (err.code === 'UNAUTHORIZED') {
+          logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+          return;
+        }
+        showToast(err.message || 'บันทึกไม่สำเร็จ', 'error');
+        setLoading(false);
+      }
+    } else {
+      for (const g of dailyGroups) {
+        const idx = state.transactions.findIndex((t) => t.type === 'income' && t.date === g.date);
+        const amt = idx >= 0 && mergeMode === 'accumulate'
+          ? round2((Number(state.transactions[idx].amount) || 0) + g.total)
+          : g.total;
+        const rec = {
+          id: idx >= 0 ? state.transactions[idx].id : `IN-LOCAL-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          type: 'income',
+          date: g.date,
+          category: 'CarCare',
+          details: 'รายรับประจำวัน CarCare',
+          amount: amt,
+          incomeCEO: round2(amt * 0.6),
+          incomeManager: round2(amt * 0.3),
+          incomeTeam: round2(amt * 0.1),
+          remark: g.remark
+        };
+        if (idx >= 0) state.transactions[idx] = rec;
+        else state.transactions.unshift(rec);
+      }
+      saveLocalTransactions(state.transactions);
+      showToast(`บันทึก ${dailyGroups.length} วัน (โหมดในเครื่อง) เรียบร้อย`, 'success');
+      clearOcrWorkspace();
+      renderAll();
+      setMobileTab('overview');
+    }
+  }
+
+  function clearOcrWorkspace() {
+    state.ocrImageBase64 = '';
+    state.ocrItems = [];
+    state.ocrWritten = { grand: 0, cash: 0, transfer: 0, notes: '' };
+    $('ocrPreviewImg').src = '';
+    $('ocrPreviewWrap').classList.add('hidden');
+    $('ocrResultSection').classList.add('hidden');
+    $('ocrGalleryInput').value = '';
+    $('ocrCameraInput').value = '';
   }
 
   /* ==================== Data Operations ==================== */
@@ -424,9 +1268,7 @@
     const date = $('txDate').value;
     const amount = parseFloat($('txAmount').value);
     let category = $('txCategory').value;
-    if (category === '__custom__') {
-      category = $('txCustomCategory').value.trim();
-    }
+    if (category === '__custom__') category = $('txCustomCategory').value.trim();
     const details = $('txDetails').value.trim();
     const remark = $('txRemark').value.trim();
     const mergeRadio = document.querySelector('input[name="incomeMergeMode"]:checked');
@@ -460,11 +1302,7 @@
     if (isSheetsMode()) {
       setLoading(true, isEditing ? 'กำลังอัปเดตใน Google Sheets...' : `กำลังบันทึกลง ${state.formType === 'income' ? 'IN_Car' : 'EX_Car'}...`);
       try {
-        await apiCall({
-          action: isEditing ? 'update' : 'add',
-          token: state.session.token,
-          transaction: txPayload
-        });
+        await apiCall({ action: isEditing ? 'update' : 'add', token: state.session.token, transaction: txPayload });
         showToast(
           isEditing
             ? 'แก้ไขรายการใน Google Sheets เรียบร้อยแล้ว'
@@ -544,11 +1382,8 @@
     checkExistingIncomeForSelectedDate();
     updateSubmitBtnLabel();
 
-    if (window.innerWidth <= 768) {
-      setMobileTab('entry');
-    } else {
-      $('txForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    if (window.innerWidth <= 768) setMobileTab('entry');
+    else $('txForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   function resetTxForm() {
@@ -613,29 +1448,18 @@
     }
   }
 
-  /* ==================== Filtering & Period Logic ==================== */
+  /* ==================== Filtering & Rendering ==================== */
   function getPeriodRange() {
     const now = new Date();
     const y = now.getFullYear();
     const m = now.getMonth();
     const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-    if (state.period === 'today') {
-      const t = todayIso();
-      return { start: t, end: t, label: 'วันนี้' };
-    }
-    if (state.period === 'this_month') {
-      return { start: fmt(new Date(y, m, 1)), end: fmt(new Date(y, m + 1, 0)), label: 'เดือนนี้' };
-    }
-    if (state.period === 'last_month') {
-      return { start: fmt(new Date(y, m - 1, 1)), end: fmt(new Date(y, m, 0)), label: 'เดือนที่แล้ว' };
-    }
-    if (state.period === 'this_year') {
-      return { start: `${y}-01-01`, end: `${y}-12-31`, label: `ปี ${y + 543}` };
-    }
-    if (state.period === 'custom') {
-      return { start: state.customStart || '', end: state.customEnd || '', label: 'ช่วงที่เลือก' };
-    }
+    if (state.period === 'today') { const t = todayIso(); return { start: t, end: t, label: 'วันนี้' }; }
+    if (state.period === 'this_month') return { start: fmt(new Date(y, m, 1)), end: fmt(new Date(y, m + 1, 0)), label: 'เดือนนี้' };
+    if (state.period === 'last_month') return { start: fmt(new Date(y, m - 1, 1)), end: fmt(new Date(y, m, 0)), label: 'เดือนที่แล้ว' };
+    if (state.period === 'this_year') return { start: `${y}-01-01`, end: `${y}-12-31`, label: `ปี ${y + 543}` };
+    if (state.period === 'custom') return { start: state.customStart || '', end: state.customEnd || '', label: 'ช่วงที่เลือก' };
     return { start: '', end: '', label: 'ทั้งหมด' };
   }
 
@@ -662,7 +1486,6 @@
     });
   }
 
-  /* ==================== Rendering ==================== */
   function renderAll() {
     state.transactions.sort((a, b) => {
       if (a.date !== b.date) return (a.date || '') < (b.date || '') ? 1 : -1;
@@ -672,8 +1495,7 @@
     const periodList = getPeriodTransactions();
     renderKpisAndSplit(periodList);
     renderFilterOptions(periodList);
-    const tableList = getFilteredTableTransactions(periodList);
-    renderTableAndMobileCards(tableList);
+    renderTableAndMobileCards(getFilteredTableTransactions(periodList));
     renderCharts(periodList);
     populateCategorySelectAndChips(state.formType, $('txCategory').value);
     checkExistingIncomeForSelectedDate();
@@ -705,7 +1527,6 @@
 
     $('kpiIncome').textContent = formatCurrency(income);
     $('kpiIncomeCount').textContent = `${incomeCount.toLocaleString('th-TH')} วัน`;
-
     $('kpiExpense').textContent = formatCurrency(expense);
     $('kpiExpenseCount').textContent = `${expenseCount.toLocaleString('th-TH')} รายการ`;
 
@@ -732,12 +1553,8 @@
     const cats = Array.from(new Set(periodList.map((t) => t.category).filter(Boolean))).sort();
     catSelect.innerHTML = '<option value="all">ทุกหมวดหมู่</option>' +
       cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-    if (cats.includes(prevCat)) {
-      catSelect.value = prevCat;
-    } else {
-      state.filterCategory = 'all';
-      catSelect.value = 'all';
-    }
+    if (cats.includes(prevCat)) catSelect.value = prevCat;
+    else { state.filterCategory = 'all'; catSelect.value = 'all'; }
   }
 
   function renderTableAndMobileCards(list) {
@@ -750,25 +1567,18 @@
 
     if (list.length === 0) {
       tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">ไม่พบรายการที่ตรงกับเงื่อนไข</td></tr>';
-      mobileList.innerHTML = '<div class="m-tx-empty">ยังไม่มีรายการในช่วงเวลานี้ กดปุ่ม "+ เพิ่มรายการ" ด้านล่างเพื่อเริ่มบันทึก</div>';
+      mobileList.innerHTML = '<div class="m-tx-empty">ยังไม่มีรายการในช่วงเวลานี้ กดปุ่ม "เพิ่ม" หรือ "สแกนรูป" ด้านล่างได้เลย</div>';
       return;
     }
 
-    // Desktop Table Rows
     tbody.innerHTML = list.map((tx) => {
       const isInc = tx.type === 'income';
       const ceo = tx.incomeCEO != null ? tx.incomeCEO : round2((Number(tx.amount) || 0) * 0.6);
       const mgr = tx.incomeManager != null ? tx.incomeManager : round2((Number(tx.amount) || 0) * 0.3);
       const team = tx.incomeTeam != null ? tx.incomeTeam : round2((Number(tx.amount) || 0) * 0.1);
-
       const detailHtml = isInc
-        ? `<div class="split-inline">
-             <span class="split-chip">CEO: ${formatCurrency(ceo)}</span>
-             <span class="split-chip">Mgr: ${formatCurrency(mgr)}</span>
-             <span class="split-chip">Team: ${formatCurrency(team)}</span>
-           </div>`
+        ? `<div class="split-inline"><span class="split-chip">CEO: ${formatCurrency(ceo)}</span><span class="split-chip">Mgr: ${formatCurrency(mgr)}</span><span class="split-chip">Team: ${formatCurrency(team)}</span></div>`
         : `<div class="tx-desc-main">${escapeHtml(tx.details || '-')}</div>`;
-
       return `
         <tr>
           <td style="white-space:nowrap">${escapeHtml(formatThaiDate(tx.date))}</td>
@@ -787,21 +1597,14 @@
       `;
     }).join('');
 
-    // Mobile Native Cards
     mobileList.innerHTML = list.map((tx) => {
       const isInc = tx.type === 'income';
       const ceo = tx.incomeCEO != null ? tx.incomeCEO : round2((Number(tx.amount) || 0) * 0.6);
       const mgr = tx.incomeManager != null ? tx.incomeManager : round2((Number(tx.amount) || 0) * 0.3);
       const team = tx.incomeTeam != null ? tx.incomeTeam : round2((Number(tx.amount) || 0) * 0.1);
-
       const bodyHtml = isInc
-        ? `<div class="split-inline">
-             <span class="split-chip">CEO: ${formatCurrency(ceo)}</span>
-             <span class="split-chip">Mgr: ${formatCurrency(mgr)}</span>
-             <span class="split-chip">Team: ${formatCurrency(team)}</span>
-           </div>`
+        ? `<div class="split-inline"><span class="split-chip">CEO: ${formatCurrency(ceo)}</span><span class="split-chip">Mgr: ${formatCurrency(mgr)}</span><span class="split-chip">Team: ${formatCurrency(team)}</span></div>`
         : `<div class="tx-desc-main">${escapeHtml(tx.details || '-')}</div>`;
-
       return `
         <article class="m-tx-card ${isInc ? 'is-income' : 'is-expense'}">
           <div class="m-tx-top">
@@ -810,9 +1613,7 @@
               <span class="m-tx-cat">${escapeHtml(tx.category || '-')}</span>
               <span class="m-tx-date">${escapeHtml(formatThaiDate(tx.date))}</span>
             </div>
-            <div class="m-tx-amount ${isInc ? 'amount-income' : 'amount-expense'}">
-              ${isInc ? '+' : '-'}${formatCurrency(tx.amount)}
-            </div>
+            <div class="m-tx-amount ${isInc ? 'amount-income' : 'amount-expense'}">${isInc ? '+' : '-'}${formatCurrency(tx.amount)}</div>
           </div>
           <div class="m-tx-body">${bodyHtml}</div>
           ${tx.remark ? `<div class="m-tx-remark">หมายเหตุ: ${escapeHtml(tx.remark)}</div>` : ''}
@@ -831,7 +1632,6 @@
     const dates = list.map((t) => String(t.date || '').slice(0, 10)).filter(Boolean).sort();
     const useMonthly = state.period === 'this_year' || state.period === 'all' ||
       (dates.length > 1 && daysBetween(dates[0], dates[dates.length - 1]) > 45);
-
     $('trendChartHint').textContent = useMonthly ? 'สรุปรายเดือน' : 'สรุปรายวัน';
 
     const buckets = new Map();
@@ -873,17 +1673,12 @@
           legend: { position: 'top', align: 'end' },
           tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${formatCurrency(ctx.raw)}` } }
         },
-        scales: {
-          y: { beginAtZero: true, ticks: { callback: (v) => '฿' + Number(v).toLocaleString('th-TH') } }
-        }
+        scales: { y: { beginAtZero: true, ticks: { callback: (v) => '฿' + Number(v).toLocaleString('th-TH') } } }
       }
     });
 
     const emptyEl = $('categoryEmptyMsg');
-    if (state.categoryChart) {
-      state.categoryChart.destroy();
-      state.categoryChart = null;
-    }
+    if (state.categoryChart) { state.categoryChart.destroy(); state.categoryChart = null; }
 
     let pieLabels = [], pieValues = [], pieColors = [];
     if (state.pieMode === 'split') {
@@ -916,18 +1711,12 @@
       pieColors = entries.map((_, i) => palette[i % palette.length]);
     }
 
-    if (pieValues.length === 0) {
-      emptyEl.classList.remove('hidden');
-      return;
-    }
+    if (pieValues.length === 0) { emptyEl.classList.remove('hidden'); return; }
     emptyEl.classList.add('hidden');
 
     state.categoryChart = new Chart($('categoryChart'), {
       type: 'doughnut',
-      data: {
-        labels: pieLabels,
-        datasets: [{ data: pieValues, backgroundColor: pieColors, borderWidth: 2, borderColor: '#ffffff' }]
-      },
+      data: { labels: pieLabels, datasets: [{ data: pieValues, backgroundColor: pieColors, borderWidth: 2, borderColor: '#ffffff' }] },
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -1021,18 +1810,11 @@
 
   function checkExistingIncomeForSelectedDate() {
     const box = $('existingIncomeNotice');
-    if (state.formType !== 'income' || state.editingId) {
-      box.classList.add('hidden');
-      return;
-    }
+    if (state.formType !== 'income' || state.editingId) { box.classList.add('hidden'); return; }
     const chosenDate = $('txDate').value;
     const existing = state.transactions.find((t) => t.type === 'income' && t.date === chosenDate);
-    if (!existing) {
-      box.classList.add('hidden');
-      return;
-    }
-    $('existingIncomeText').textContent =
-      `วันที่ ${formatThaiDate(chosenDate)} มียอดใน IN_Car อยู่แล้ว ${formatCurrency(existing.amount)}`;
+    if (!existing) { box.classList.add('hidden'); return; }
+    $('existingIncomeText').textContent = `วันที่ ${formatThaiDate(chosenDate)} มียอดใน IN_Car อยู่แล้ว ${formatCurrency(existing.amount)}`;
     box.classList.remove('hidden');
   }
 
@@ -1040,19 +1822,14 @@
     const btn = $('txSubmitBtn');
     const isInc = state.formType === 'income';
     btn.className = `btn btn-full btn-lg ${isInc ? 'btn-income' : 'btn-expense'}`;
-    if (state.editingId) {
-      btn.textContent = 'บันทึกการแก้ไข';
-    } else if (isSheetsMode()) {
-      btn.textContent = isInc ? 'บันทึกรายรับลง IN_Car' : 'บันทึกรายจ่ายลง EX_Car';
-    } else {
-      btn.textContent = isInc ? 'บันทึกรายรับ (IN_Car)' : 'บันทึกรายจ่าย (EX_Car)';
-    }
+    if (state.editingId) btn.textContent = 'บันทึกการแก้ไข';
+    else if (isSheetsMode()) btn.textContent = isInc ? 'บันทึกรายรับลง IN_Car' : 'บันทึกรายจ่ายลง EX_Car';
+    else btn.textContent = isInc ? 'บันทึกรายรับ (IN_Car)' : 'บันทึกรายจ่าย (EX_Car)';
   }
 
   /* ==================== Export & Demo Tools ==================== */
   function exportFilteredCsv() {
-    const periodList = getPeriodTransactions();
-    const list = getFilteredTableTransactions(periodList);
+    const list = getFilteredTableTransactions(getPeriodTransactions());
     if (list.length === 0) return showToast('ไม่มีรายการสำหรับส่งออก', 'error');
 
     const headers = ['Date', 'Sheet', 'Category', 'Details', 'Amount', 'Income_CEO (60%)', 'Income_Manager (30%)', 'Income_Team (10%)', 'Remark'];
@@ -1060,11 +1837,7 @@
     const rows = list.map((tx) => {
       const isInc = tx.type === 'income';
       return [
-        tx.date,
-        isInc ? 'IN_Car' : 'EX_Car',
-        tx.category,
-        isInc ? '' : tx.details,
-        tx.amount,
+        tx.date, isInc ? 'IN_Car' : 'EX_Car', tx.category, isInc ? '' : tx.details, tx.amount,
         isInc ? (tx.incomeCEO ?? round2(tx.amount * 0.6)) : '',
         isInc ? (tx.incomeManager ?? round2(tx.amount * 0.3)) : '',
         isInc ? (tx.incomeTeam ?? round2(tx.amount * 0.1)) : '',
@@ -1111,6 +1884,8 @@
   function openSettingsModal() {
     $('settingsApiUrl').value = state.apiUrl;
     $('settingsTestResult').classList.add('hidden');
+    updateBiometricUI();
+    updateOcrStatusUI();
     $('settingsModal').classList.remove('hidden');
   }
 
@@ -1135,7 +1910,8 @@
       if (!json.ok) throw new Error(json.error || 'เชื่อมต่อไม่สำเร็จ');
       const incName = json.sheets && json.sheets.income ? json.sheets.income.name : 'IN_Car';
       const expName = json.sheets && json.sheets.expense ? json.sheets.expense.name : 'EX_Car';
-      box.textContent = `เชื่อมต่อสำเร็จ! พบชีต "${incName}" (gid=0) และ "${expName}" (gid=2102423316)`;
+      const ver = Array.isArray(json.features) && json.features.includes('biometric') ? ' (รองรับลายนิ้วมือ + OCR แล้ว)' : ' (เวอร์ชันเดิม — อัปเดต Code.gs เพื่อใช้ลายนิ้วมือ/OCR บนเซิร์ฟเวอร์)';
+      box.textContent = `เชื่อมต่อสำเร็จ! พบชีต "${incName}" และ "${expName}"${ver}`;
       box.className = 'settings-test-result ok';
     } catch (err) {
       box.textContent = `เชื่อมต่อไม่สำเร็จ: ${err.message || err}`;
@@ -1153,6 +1929,7 @@
     $('loginApiUrlInput').value = newUrl;
     $('settingsModal').classList.add('hidden');
     updateConnectionIndicators();
+    updateBiometricUI();
     updateSubmitBtnLabel();
 
     if (changed && newUrl) {
@@ -1166,8 +1943,22 @@
 
   /* ==================== Event Bindings & Init ==================== */
   function bindEvents() {
-    // Login
+    // Login & Biometric
     $('loginForm').addEventListener('submit', handleLoginSubmit);
+    $('biometricLoginBtn').addEventListener('click', loginWithBiometric);
+    $('enableBioBtn').addEventListener('click', enableBiometricOnThisDevice);
+    $('promoEnableBioBtn').addEventListener('click', enableBiometricOnThisDevice);
+    $('dismissBioPromoBtn').addEventListener('click', () => {
+      localStorage.setItem(STORAGE_KEYS.BIO_PROMO_DISMISSED, '1');
+      updateBiometricUI();
+    });
+    $('disableBioBtn').addEventListener('click', disableBiometricOnThisDevice);
+    $('revokeAllBioBtn').addEventListener('click', revokeAllBiometrics);
+    $('lockAppBtn').addEventListener('click', () => {
+      logout('');
+      showToast('ล็อกหน้าจอแล้ว แตะสแกนลายนิ้วมือเพื่อเข้าใช้งานต่อได้ทันที', 'info');
+    });
+
     $('togglePasswordBtn').addEventListener('click', () => {
       const inp = $('loginPassword');
       const show = inp.type === 'password';
@@ -1182,6 +1973,7 @@
       if (u) localStorage.setItem(STORAGE_KEYS.API_URL, u);
       else localStorage.removeItem(STORAGE_KEYS.API_URL);
       updateConnectionIndicators();
+      updateBiometricUI();
       showToast(u ? 'บันทึก URL เชื่อมต่อ Google Sheets แล้ว' : 'เปลี่ยนเป็นโหมดในเครื่องแล้ว', 'success');
     });
 
@@ -1190,6 +1982,9 @@
     $('openSettingsBtn').addEventListener('click', openSettingsModal);
     $('syncBtn').addEventListener('click', () => loadTransactions());
     $('logoutBtn').addEventListener('click', () => logout());
+    $('topbarOcrJumpBtn').addEventListener('click', () => {
+      $('ocrSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
 
     // Mobile Bottom Navigation & Quick Action Buttons
     $('mobileBottomNav').addEventListener('click', (e) => {
@@ -1209,6 +2004,49 @@
       setMobileTab('entry');
       setTimeout(() => $('txAmount').focus(), 120);
     });
+    $('quickOcrScanBtn').addEventListener('click', () => setMobileTab('ocr'));
+
+    // OCR Events
+    $('ocrGalleryInput').addEventListener('change', (e) => handleOcrImageSelected(e.target.files[0]));
+    $('ocrCameraInput').addEventListener('change', (e) => handleOcrImageSelected(e.target.files[0]));
+    $('runOcrBtn').addEventListener('click', runOcrAnalysis);
+    $('clearOcrBtn').addEventListener('click', clearOcrWorkspace);
+    $('openOcrSettingsShortcut').addEventListener('click', openSettingsModal);
+    $('saveGeminiKeyBtn').addEventListener('click', saveGeminiKeyFromSettings);
+    $('clearGeminiKeyBtn').addEventListener('click', clearGeminiKeyFromSettings);
+    $('ocrIncludeRemark').addEventListener('change', renderOcrResults);
+    document.querySelectorAll('input[name="ocrMergeMode"]').forEach((r) => r.addEventListener('change', renderOcrResults));
+    $('ocrAddRowBtn').addEventListener('click', () => {
+      const lastDate = state.ocrItems.length ? state.ocrItems[state.ocrItems.length - 1].date : todayIso();
+      state.ocrItems.push({ uid: `ocr-${Date.now()}`, date: lastDate, item: 'ล้างอัดฉีด', cars: 1, cash: 0, transfer: 0 });
+      renderOcrResults();
+    });
+    $('ocrItemsList').addEventListener('input', (e) => {
+      const card = e.target.closest('.ocr-item-card');
+      if (!card) return;
+      const idx = parseInt(card.dataset.ocrIdx, 10);
+      const field = e.target.dataset.ocrField;
+      if (isNaN(idx) || !field || !state.ocrItems[idx]) return;
+      if (field === 'cars') state.ocrItems[idx].cars = Math.max(1, parseInt(e.target.value, 10) || 1);
+      else if (field === 'cash' || field === 'transfer') state.ocrItems[idx][field] = round2(parseFloat(e.target.value) || 0);
+      else state.ocrItems[idx][field] = e.target.value;
+
+      // Update row total inline without destroying input focus
+      const rowTotal = round2((Number(state.ocrItems[idx].cash) || 0) + (Number(state.ocrItems[idx].transfer) || 0));
+      const totalEl = card.querySelector('.ocr-row-total');
+      if (totalEl) totalEl.textContent = `รวม ${formatCurrency(rowTotal)}`;
+      updateOcrSummaryOnly();
+    });
+    $('ocrItemsList').addEventListener('click', (e) => {
+      const del = e.target.closest('[data-ocr-del]');
+      if (!del) return;
+      const idx = parseInt(del.dataset.ocrDel, 10);
+      if (!isNaN(idx)) {
+        state.ocrItems.splice(idx, 1);
+        renderOcrResults();
+      }
+    });
+    $('ocrBatchSaveBtn').addEventListener('click', saveOcrBatchToSheets);
 
     // Period Tabs
     $('periodTabs').addEventListener('click', (e) => {
@@ -1228,21 +2066,15 @@
     $('txAmount').addEventListener('input', updateIncomeSplitPreview);
     $('txDate').addEventListener('change', checkExistingIncomeForSelectedDate);
 
-    // Quick Amount Chips
     $('quickAmountChips').addEventListener('click', (e) => {
       const chip = e.target.closest('.amt-chip');
       if (!chip) return;
       const act = chip.dataset.add;
-      if (act === 'clear') {
-        $('txAmount').value = '';
-      } else {
-        const cur = parseFloat($('txAmount').value) || 0;
-        $('txAmount').value = round2(cur + parseFloat(act));
-      }
+      if (act === 'clear') $('txAmount').value = '';
+      else $('txAmount').value = round2((parseFloat($('txAmount').value) || 0) + parseFloat(act));
       updateIncomeSplitPreview();
     });
 
-    // Category Chips
     $('categoryChips').addEventListener('click', (e) => {
       const chip = e.target.closest('.cat-chip');
       if (!chip) return;
@@ -1268,7 +2100,7 @@
       renderCharts(getPeriodTransactions());
     });
 
-    // History Filters & Row/Card Actions
+    // History Filters & Actions
     $('filterTypeTabs').addEventListener('click', (e) => {
       const btn = e.target.closest('.filter-tab');
       if (!btn) return;
@@ -1312,11 +2144,7 @@
     $('importJsonInput').addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      if (isSheetsMode()) {
-        showToast('การนำเข้า JSON ใช้ได้เฉพาะโหมดในเครื่อง', 'error');
-        e.target.value = '';
-        return;
-      }
+      if (isSheetsMode()) { showToast('การนำเข้า JSON ใช้ได้เฉพาะโหมดในเครื่อง', 'error'); e.target.value = ''; return; }
       const reader = new FileReader();
       reader.onload = () => {
         try {
@@ -1336,10 +2164,7 @@
     $('clearLocalBtn').addEventListener('click', () => {
       if (!confirm('ยืนยันล้างข้อมูลทั้งหมดที่บันทึกในเครื่อง? (ไม่กระทบข้อมูลใน Google Sheets)')) return;
       localStorage.removeItem(STORAGE_KEYS.LOCAL_DATA);
-      if (!isSheetsMode()) {
-        state.transactions = [];
-        renderAll();
-      }
+      if (!isSheetsMode()) { state.transactions = []; renderAll(); }
       showToast('ล้างข้อมูลในเครื่องเรียบร้อยแล้ว', 'success');
     });
 
@@ -1355,7 +2180,67 @@
     });
   }
 
-  function init() {
+  function updateOcrSummaryOnly() {
+    let totalCars = 0, totalCash = 0, totalTransfer = 0;
+    for (const r of state.ocrItems) {
+      totalCars += Math.max(1, parseInt(r.cars, 10) || 1);
+      totalCash = round2(totalCash + (Number(r.cash) || 0));
+      totalTransfer = round2(totalTransfer + (Number(r.transfer) || 0));
+    }
+    const grandTotal = round2(totalCash + totalTransfer);
+
+    $('ocrTotalCars').textContent = `${totalCars.toLocaleString('th-TH')} คัน`;
+    $('ocrTotalCash').textContent = formatCurrency(totalCash);
+    $('ocrTotalTransfer').textContent = formatCurrency(totalTransfer);
+    $('ocrGrandTotal').textContent = formatCurrency(grandTotal);
+
+    const banner = $('ocrVerifyBanner');
+    const w = state.ocrWritten;
+    if (w.grand > 0) {
+      const diff = round2(grandTotal - w.grand);
+      if (Math.abs(diff) < 0.01) {
+        banner.className = 'ocr-verify-banner ok';
+        banner.textContent = `ยอดตรงกับในสมุดเป๊ะ! รวม ${formatCurrency(grandTotal)} (สมุดเขียน = ${formatCurrency(w.grand)})`;
+      } else {
+        banner.className = 'ocr-verify-banner warn';
+        banner.textContent = `ยอดที่อ่านได้ (${formatCurrency(grandTotal)}) ต่างจากยอดท้ายสมุด (${formatCurrency(w.grand)}) อยู่ ${formatCurrency(Math.abs(diff))}`;
+      }
+    }
+
+    const dailyGroups = buildOcrDailyGroups();
+    const dailyBox = $('ocrDailySummaryList');
+    $('ocrBatchSaveBtn').disabled = dailyGroups.length === 0;
+    $('ocrBatchSaveBtn').textContent = dailyGroups.length
+      ? `บันทึกทั้งหมดลงชีต IN_Car (${dailyGroups.length} วัน • รวม ${formatCurrency(grandTotal)})`
+      : 'บันทึกทั้งหมดลงชีต IN_Car';
+
+    dailyBox.innerHTML = dailyGroups.map((g) => {
+      const existing = state.transactions.find((t) => t.type === 'income' && t.date === g.date);
+      const ceo = round2(g.total * 0.6);
+      const mgr = round2(g.total * 0.3);
+      const team = round2(g.total * 0.1);
+      return `
+        <div class="ocr-day-card">
+          <div class="ocr-day-top">
+            <div>
+              <strong>${escapeHtml(formatThaiDate(g.date))}</strong>
+              <span class="m-tx-cat" style="margin-left:6px;">${g.cars} คัน • สด ${formatCurrency(g.cash)} / โอน ${formatCurrency(g.transfer)}</span>
+            </div>
+            <div class="ocr-day-amount">+${formatCurrency(g.total)}</div>
+          </div>
+          <div class="split-inline">
+            <span class="split-chip">CEO 60%: ${formatCurrency(ceo)}</span>
+            <span class="split-chip">Mgr 30%: ${formatCurrency(mgr)}</span>
+            <span class="split-chip">Team 10%: ${formatCurrency(team)}</span>
+          </div>
+          ${g.remark ? `<div class="m-tx-remark">Remark: ${escapeHtml(g.remark)}</div>` : ''}
+          ${existing ? `<div class="ocr-day-warn">วันเดิมใน IN_Car มียอดอยู่แล้ว ${formatCurrency(existing.amount)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function init() {
     const cfg = window.APP_CONFIG;
     $('loginAppName').textContent = cfg.APP_NAME;
     $('loginAppSubtitle').textContent = cfg.APP_SUBTITLE;
@@ -1367,12 +2252,17 @@
     $('modalExpenseSheetLink').href = cfg.SHEETS.EXPENSE_URL;
 
     state.apiUrl = getEffectiveApiUrl();
+    state.bioData = loadBiometricData();
     $('loginApiUrlInput').value = state.apiUrl;
     $('txDate').value = todayIso();
+
+    const savedModel = localStorage.getItem(STORAGE_KEYS.OCR_MODEL);
+    if (savedModel && $('ocrModelSelect')) $('ocrModelSelect').value = savedModel;
 
     setFormType('income');
     bindEvents();
     updateConnectionIndicators();
+    await checkBiometricSupport();
 
     const savedSession = loadSavedSession();
     const expectedMode = isSheetsMode() ? 'sheets' : 'local';
