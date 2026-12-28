@@ -344,9 +344,10 @@
           <button type="button" class="period-btn" data-period="today">วันนี้</button>
           <button type="button" class="period-btn active" data-period="this_month">เดือนนี้</button>
           <button type="button" class="period-btn" data-period="last_month">เดือนที่แล้ว</button>
-          <button type="button" class="period-btn" data-period="this_year">ปีนี้</button>
+          <button type="button" class="period-btn" data-period="half_year">รายครึ่งปี</button>
+          <button type="button" class="period-btn" data-period="this_year">รายปี</button>
           <button type="button" class="period-btn" data-period="all">ทั้งหมด</button>
-          <button type="button" class="period-btn" data-period="custom">กำหนดเอง</button>
+          <button type="button" class="period-btn" data-period="custom">กำหนดวันเอง</button>
         </div>
         <div id="customDateRange" class="custom-date-range hidden">
           <input type="date" id="customStartDate" aria-label="วันที่เริ่มต้น" />
@@ -473,11 +474,13 @@
                 <th class="text-right" id="annCol3Head">60% ก่อนหัก</th>
                 <th class="text-right" id="annCol4Head">ค่าใช้จ่าย</th>
                 <th class="text-right" id="annCol5Head">สุทธิ 60% หลังหัก</th>
+                <th class="text-center">รายละเอียด</th>
               </tr>
             </thead>
             <tbody id="annualTableBody"></tbody>
           </table>
         </div>
+        <p class="card-hint" style="margin-top:4px;">คลิกที่แถวเดือนหรือยอดค่าใช้จ่าย เพื่อดูรายละเอียดค่าใช้จ่ายและรายรับทุกบิลในเดือนนั้นทันที</p>
       </section>
 
       <!-- ==================== OCR SCANNER PANEL (CarCare Notebook + Multi-Bill Palm Receipts) ==================== -->
@@ -823,29 +826,81 @@
           </form>
         </div>
 
-        <!-- Charts Column -->
-        <div class="charts-col" data-panel="overview">
-          <div class="card chart-card">
-            <div class="card-header">
-              <h2>แนวโน้มรายรับ vs รายจ่าย</h2>
-              <span class="card-hint" id="trendChartHint">เปรียบเทียบตามช่วงเวลา</span>
+        <!-- Charts Column (with Dedicated Date Range, Half-Year, Yearly & Custom Controls) -->
+        <div class="charts-col-wrap" data-panel="overview">
+          <div class="card chart-filter-card">
+            <div class="chart-filter-top">
+              <div>
+                <strong>ตัวกรองช่วงเวลากราฟ</strong>
+                <span class="card-hint" id="chartRangeSummary" style="margin-left:6px;">แสดงตามช่วงเวลาที่เลือก</span>
+              </div>
+              <div class="chart-group-toggle" id="chartGroupToggle">
+                <button type="button" class="mini-toggle-btn active" data-chart-group="auto">อัตโนมัติ</button>
+                <button type="button" class="mini-toggle-btn" data-chart-group="day">รายวัน</button>
+                <button type="button" class="mini-toggle-btn" data-chart-group="month">รายเดือน</button>
+                <button type="button" class="mini-toggle-btn" data-chart-group="year">รายปี</button>
+              </div>
             </div>
-            <div class="chart-wrap">
-              <canvas id="trendChart"></canvas>
+            <div class="chart-preset-row" id="chartPresetTabs">
+              <button type="button" class="chart-preset-btn active" data-chart-preset="sync">ตามด้านบน</button>
+              <button type="button" class="chart-preset-btn" data-chart-preset="month">รายเดือน</button>
+              <button type="button" class="chart-preset-btn" data-chart-preset="half_year">รายครึ่งปี</button>
+              <button type="button" class="chart-preset-btn" data-chart-preset="year">รายปี</button>
+              <button type="button" class="chart-preset-btn" data-chart-preset="all">ทั้งหมด</button>
+              <button type="button" class="chart-preset-btn" data-chart-preset="custom">ระบุวันเริ่ม-สิ้นสุด</button>
+            </div>
+            <div id="chartCustomControls" class="chart-custom-controls hidden">
+              <div class="chart-date-field">
+                <label for="chartStartDate">วันเริ่มต้น</label>
+                <input type="date" id="chartStartDate" />
+              </div>
+              <div class="chart-date-field">
+                <label for="chartEndDate">วันสิ้นสุด</label>
+                <input type="date" id="chartEndDate" />
+              </div>
+            </div>
+            <div id="chartMonthPickerWrap" class="chart-sub-picker hidden">
+              <label for="chartMonthInput">เลือกเดือน:</label>
+              <input type="month" id="chartMonthInput" />
+            </div>
+            <div id="chartHalfYearWrap" class="chart-sub-picker hidden">
+              <label for="chartHalfSelect">เลือกช่วงครึ่งปี:</label>
+              <select id="chartHalfSelect">
+                <option value="last6">6 เดือนล่าสุด</option>
+                <option value="h1">ครึ่งปีแรก (ม.ค. - มิ.ย.)</option>
+                <option value="h2">ครึ่งปีหลัง (ก.ค. - ธ.ค.)</option>
+              </select>
+              <select id="chartHalfYearSelect" aria-label="เลือกปี"></select>
+            </div>
+            <div id="chartYearPickerWrap" class="chart-sub-picker hidden">
+              <label for="chartYearSelect">เลือกปี:</label>
+              <select id="chartYearSelect"></select>
             </div>
           </div>
 
-          <div class="card chart-card">
-            <div class="card-header">
-              <h2 id="pieChartTitle">สัดส่วนรายจ่ายตามหมวดหมู่</h2>
-              <div class="mini-toggle">
-                <button type="button" class="mini-toggle-btn active" id="pieExpenseBtn" data-pie="expense">รายจ่าย</button>
-                <button type="button" class="mini-toggle-btn" id="pieSplitBtn" data-pie="split">ส่วนแบ่งรับ</button>
+          <div class="charts-col">
+            <div class="card chart-card">
+              <div class="card-header">
+                <h2>แนวโน้มรายรับ vs รายจ่าย</h2>
+                <span class="card-hint" id="trendChartHint">เปรียบเทียบตามช่วงเวลา</span>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="trendChart"></canvas>
               </div>
             </div>
-            <div class="chart-wrap chart-wrap-pie">
-              <canvas id="categoryChart"></canvas>
-              <div id="categoryEmptyMsg" class="chart-empty hidden">ยังไม่มีข้อมูลในช่วงเวลานี้</div>
+
+            <div class="card chart-card">
+              <div class="card-header">
+                <h2 id="pieChartTitle">สัดส่วนรายจ่ายตามหมวดหมู่</h2>
+                <div class="mini-toggle">
+                  <button type="button" class="mini-toggle-btn active" id="pieExpenseBtn" data-pie="expense">รายจ่าย</button>
+                  <button type="button" class="mini-toggle-btn" id="pieSplitBtn" data-pie="split">ส่วนแบ่งรับ</button>
+                </div>
+              </div>
+              <div class="chart-wrap chart-wrap-pie">
+                <canvas id="categoryChart"></canvas>
+                <div id="categoryEmptyMsg" class="chart-empty hidden">ยังไม่มีข้อมูลในช่วงเวลานี้</div>
+              </div>
             </div>
           </div>
         </div>
@@ -878,14 +933,22 @@
 
           <div class="filter-inputs">
             <input
-              type="search"
+              type="text"
+              inputmode="search"
               id="searchInput"
+              name="carcare_tx_filter_q"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              readonly
               placeholder="ค้นหารายละเอียด, หมวดหมู่, หมายเหตุ..."
               aria-label="ค้นหารายการ"
             />
             <select id="filterCategory" aria-label="กรองตามหมวดหมู่">
               <option value="all">ทุกหมวดหมู่</option>
             </select>
+            <button type="button" id="resetFilterBtn" class="btn btn-ghost btn-sm hidden">ล้างค้นหา</button>
           </div>
         </div>
 
@@ -1070,6 +1133,28 @@
             <button type="button" id="clearLocalBtn" class="btn btn-danger-ghost btn-sm">ล้างข้อมูลในเครื่อง</button>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MONTH DETAIL DRILL-DOWN MODAL ==================== -->
+  <div id="monthDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="monthDetailTitle">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="monthDetailTitle">รายละเอียดรายการประจำเดือน</h3>
+          <p class="card-hint" id="monthDetailSubtitle" style="margin:2px 0 0;"></p>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal="monthDetailModal" aria-label="ปิด">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="month-detail-tabs" id="monthDetailTabs">
+          <button type="button" class="filter-tab active" data-md-tab="expense">ค่าใช้จ่าย</button>
+          <button type="button" class="filter-tab" data-md-tab="income">รายรับ</button>
+          <button type="button" class="filter-tab" data-md-tab="all">ทั้งหมด</button>
+        </div>
+        <div id="monthDetailSummaryBar" class="settings-info-box"></div>
+        <div id="monthDetailList" class="month-detail-list"></div>
       </div>
     </div>
   </div>
