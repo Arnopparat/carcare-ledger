@@ -4,6 +4,7 @@
   const STORAGE_KEYS = {
     API_URL: 'carcare_ledger_api_url',
     SESSION: 'carcare_ledger_session',
+    LAST_ACTIVITY: 'carcare_ledger_last_activity',
     LOCAL_DATA: 'carcare_ledger_local_transactions_v2',
     LOCKOUT: 'carcare_ledger_login_lockout',
     BIOMETRIC: 'carcare_ledger_biometric_v1',
@@ -11,6 +12,8 @@
     LOCAL_GEMINI_KEY: 'carcare_ledger_local_gemini_key',
     OCR_MODEL: 'carcare_ledger_ocr_model'
   };
+
+  const IDLE_TIMEOUT_MS = 120 * 60 * 1000; // 120 นาที (2 ชั่วโมง)
 
   const state = {
     apiUrl: '',
@@ -22,6 +25,7 @@
     period: 'this_month',
     customStart: '',
     customEnd: '',
+    selectedAnnualYear: String(new Date().getFullYear()),
     filterType: 'all',
     filterCategory: 'all',
     search: '',
@@ -29,9 +33,11 @@
     pendingDelete: null,
     trendChart: null,
     categoryChart: null,
+    idleTimer: null,
+    lastActivityWrite: 0,
     // Biometric state
     bioSupported: false,
-    bioData: null, // { credentialId, deviceSecret, mode, deviceName, createdAt }
+    bioData: null,
     // OCR state
     serverOcrConfigured: false,
     ocrImageBase64: '',
@@ -267,6 +273,13 @@
       err.code = json.code || 'API_ERROR';
       throw err;
     }
+    // Sliding Session Renewal: อัปเดต Token 120 นาทีใหม่อัตโนมัติทุกครั้งที่มีการใช้งาน
+    if (json.token && json.expiresAt && state.session) {
+      state.session.token = json.token;
+      state.session.expiresAt = json.expiresAt;
+      saveSession(state.session);
+      touchActivity(true);
+    }
     return json;
   }
 
@@ -284,12 +297,45 @@
     localStorage.setItem(STORAGE_KEYS.LOCAL_DATA, JSON.stringify(list));
   }
 
+  function touchActivity(force = false) {
+    const now = Date.now();
+    if (!force && now - state.lastActivityWrite < 15000) return;
+    state.lastActivityWrite = now;
+    localStorage.setItem(STORAGE_KEYS.LAST_ACTIVITY, String(now));
+  }
+
+  function isSessionIdleExpired() {
+    const last = parseInt(localStorage.getItem(STORAGE_KEYS.LAST_ACTIVITY) || '0', 10);
+    if (!last) return false;
+    return (Date.now() - last) >= IDLE_TIMEOUT_MS;
+  }
+
+  function checkIdleAndExpire() {
+    if (!state.session) return;
+    if (isSessionIdleExpired() || (state.session.expiresAt && Date.now() > state.session.expiresAt)) {
+      logout('หมดเวลาการใช้งาน (ไม่มีการเคลื่อนไหวเกิน 120 นาที) กรุณาเข้าสู่ระบบใหม่');
+    }
+  }
+
+  function startIdleWatcher() {
+    stopIdleWatcher();
+    touchActivity(true);
+    state.idleTimer = setInterval(checkIdleAndExpire, 30000);
+  }
+
+  function stopIdleWatcher() {
+    if (state.idleTimer) {
+      clearInterval(state.idleTimer);
+      state.idleTimer = null;
+    }
+  }
+
   function loadSavedSession() {
     const raw = localStorage.getItem(STORAGE_KEYS.SESSION) || sessionStorage.getItem(STORAGE_KEYS.SESSION);
     if (!raw) return null;
     try {
       const s = JSON.parse(raw);
-      if (!s || !s.expiresAt || Date.now() > s.expiresAt) {
+      if (!s || !s.expiresAt || Date.now() > s.expiresAt || isSessionIdleExpired()) {
         clearSavedSession();
         return null;
       }
@@ -299,14 +345,15 @@
     }
   }
 
-  function saveSession(session, remember) {
+  function saveSession(session) {
     clearSavedSession();
-    (remember ? localStorage : sessionStorage).setItem(STORAGE_KEYS.SESSION, JSON.stringify(session));
+    localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(session));
   }
 
   function clearSavedSession() {
     localStorage.removeItem(STORAGE_KEYS.SESSION);
     sessionStorage.removeItem(STORAGE_KEYS.SESSION);
+    localStorage.removeItem(STORAGE_KEYS.LAST_ACTIVITY);
   }
 
   function loadBiometricData() {
@@ -530,15 +577,15 @@
           expiresAt: res.expiresAt
         };
         state.serverOcrConfigured = Boolean(res.ocrConfigured);
-        saveSession(state.session, true);
+        saveSession(state.session);
       } else {
         state.session = {
           mode: 'local',
           user: window.APP_CONFIG.AUTH.USERNAME || 'admin',
           token: 'local-session',
-          expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000
+          expiresAt: Date.now() + IDLE_TIMEOUT_MS
         };
-        saveSession(state.session, true);
+        saveSession(state.session);
       }
 
       setLoading(false);
@@ -646,7 +693,6 @@
 
     const username = $('loginUsername').value.trim();
     const password = $('loginPassword').value;
-    const remember = $('rememberMe').checked;
 
     if (!username || !password) {
       showLoginError('กรุณากรอกชื่อผู้ใช้และรหัสผ่าน');
@@ -662,20 +708,19 @@
 
     try {
       if (isSheetsMode()) {
-        const res = await apiCall({ action: 'login', username, authHash, remember });
+        const res = await apiCall({ action: 'login', username, authHash });
         resetLoginFailure();
         state.session = { mode: 'sheets', user: res.user, token: res.token, expiresAt: res.expiresAt };
         state.serverOcrConfigured = Boolean(res.ocrConfigured);
-        saveSession(state.session, remember);
+        saveSession(state.session);
       } else {
         if (username !== cfg.AUTH.USERNAME || authHash !== cfg.AUTH.LOCAL_HASH) {
           recordLoginFailure();
           throw new Error('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
         }
         resetLoginFailure();
-        const ttl = remember ? 7 * 24 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
-        state.session = { mode: 'local', user: username, token: 'local-session', expiresAt: Date.now() + ttl };
-        saveSession(state.session, remember);
+        state.session = { mode: 'local', user: username, token: 'local-session', expiresAt: Date.now() + IDLE_TIMEOUT_MS };
+        saveSession(state.session);
       }
 
       $('loginPassword').value = '';
@@ -690,6 +735,7 @@
   }
 
   function logout(reason) {
+    stopIdleWatcher();
     clearSavedSession();
     state.session = null;
     state.transactions = [];
@@ -703,6 +749,7 @@
   async function enterApp() {
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
+    startIdleWatcher();
     updateConnectionIndicators();
     updateBiometricUI();
     setMobileTab('overview');
@@ -1150,8 +1197,9 @@
     if (isSheetsMode()) {
       setLoading(true, `กำลังบันทึก ${dailyGroups.length} วันลงชีต IN_Car...`);
       try {
+        let savedList = [];
         try {
-          await apiCall({
+          const res = await apiCall({
             action: 'batch_add_income',
             token: state.session.token,
             mergeMode,
@@ -1163,39 +1211,38 @@
               mergeMode
             }))
           });
+          savedList = Array.isArray(res.transactions) ? res.transactions : [];
         } catch (batchErr) {
-          // Fallback for Apps Script v1 if user hasn't redeployed Code.gs v2 yet
           if (String(batchErr.message || '').includes('ไม่รองรับคำสั่ง: batch_add_income')) {
             for (const g of dailyGroups) {
-              await apiCall({
+              const r = await apiCall({
                 action: 'add',
                 token: state.session.token,
-                transaction: {
-                  type: 'income',
-                  date: g.date,
-                  category: g.category,
-                  amount: g.total,
-                  remark: g.remark,
-                  mergeMode
-                }
+                transaction: { type: 'income', date: g.date, category: g.category, amount: g.total, remark: g.remark, mergeMode }
               });
+              if (r.transaction) savedList.push(r.transaction);
             }
           } else {
             throw batchErr;
           }
         }
 
+        // อัปเดตข้อมูลในหน้าเว็บทันที ไม่ต้องรอโหลดทั้งชีตซ้ำอีกรอบ!
+        for (const savedTx of savedList) {
+          applyUpsertLocal(savedTx);
+        }
+        renderAll();
+        setLoading(false);
         showToast(`บันทึกรายรับ ${dailyGroups.length} วันลงชีต IN_Car เรียบร้อยแล้ว!`, 'success');
         clearOcrWorkspace();
-        await loadTransactions();
         setMobileTab('overview');
       } catch (err) {
+        setLoading(false);
         if (err.code === 'UNAUTHORIZED') {
           logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
           return;
         }
         showToast(err.message || 'บันทึกไม่สำเร็จ', 'error');
-        setLoading(false);
       }
     } else {
       for (const g of dailyGroups) {
@@ -1235,6 +1282,30 @@
     $('ocrResultSection').classList.add('hidden');
     $('ocrGalleryInput').value = '';
     $('ocrCameraInput').value = '';
+  }
+
+  /* ==================== Fast Local State Patchers (Zero 2nd Round-Trip) ==================== */
+  function applyUpsertLocal(tx, oldId) {
+    if (!tx) return;
+    if (oldId && oldId !== tx.id) {
+      state.transactions = state.transactions.filter((t) => t.id !== oldId);
+    }
+    const idx = state.transactions.findIndex((t) => t.id === tx.id || (tx.type === 'income' && t.type === 'income' && t.date === tx.date));
+    if (idx >= 0) state.transactions[idx] = tx;
+    else state.transactions.unshift(tx);
+  }
+
+  function applyDeleteLocal(id, type, deletedRowNumber) {
+    state.transactions = state.transactions.filter((t) => t.id !== id);
+    // แท็บ EX_Car ลบทั้งแถว จึงเลื่อน rowNumber ของแถวด้านล่างขึ้น 1 ให้ตรงกับ Google Sheet เสมอ
+    if (type === 'expense' && deletedRowNumber) {
+      for (const t of state.transactions) {
+        if (t.type === 'expense' && t.rowNumber > deletedRowNumber) {
+          t.rowNumber -= 1;
+          t.id = `EX-${t.rowNumber}`;
+        }
+      }
+    }
   }
 
   /* ==================== Data Operations ==================== */
@@ -1302,25 +1373,27 @@
     };
 
     if (isSheetsMode()) {
-      setLoading(true, isEditing ? 'กำลังอัปเดตใน Google Sheets...' : `กำลังบันทึกลง ${state.formType === 'income' ? 'IN_Car' : 'EX_Car'}...`);
+      setLoading(true, isEditing ? 'กำลังบันทึกการแก้ไข...' : `กำลังบันทึกลง ${state.formType === 'income' ? 'IN_Car' : 'EX_Car'}...`);
       try {
-        await apiCall({ action: isEditing ? 'update' : 'add', token: state.session.token, transaction: txPayload });
+        const res = await apiCall({ action: isEditing ? 'update' : 'add', token: state.session.token, transaction: txPayload });
+        applyUpsertLocal(res.transaction, res.oldId || (isEditing ? state.editingId : null));
+        resetTxForm();
+        renderAll();
+        setLoading(false);
         showToast(
           isEditing
-            ? 'แก้ไขรายการใน Google Sheets เรียบร้อยแล้ว'
+            ? 'แก้ไขรายการเรียบร้อยแล้ว'
             : `บันทึก${state.formType === 'income' ? 'รายรับลง IN_Car' : 'รายจ่ายลง EX_Car'} เรียบร้อยแล้ว`,
           'success'
         );
-        resetTxForm();
-        await loadTransactions();
         if (window.innerWidth <= 768) setMobileTab('overview');
       } catch (err) {
+        setLoading(false);
         if (err.code === 'UNAUTHORIZED') {
           logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
           return;
         }
         showToast(err.message || 'บันทึกข้อมูลไม่สำเร็จ', 'error');
-        setLoading(false);
       }
     } else {
       if (isEditing) {
@@ -1424,21 +1497,23 @@
     $('deleteModal').classList.add('hidden');
 
     if (isSheetsMode()) {
-      setLoading(true, 'กำลังลบรายการออกจาก Google Sheets...');
+      setLoading(true, 'กำลังลบรายการ...');
       try {
-        await apiCall({ action: 'delete', token: state.session.token, id: tx.id, type: tx.type });
-        showToast('ลบรายการเรียบร้อยแล้ว', 'success');
+        const res = await apiCall({ action: 'delete', token: state.session.token, id: tx.id, type: tx.type });
+        applyDeleteLocal(tx.id, tx.type, res.rowNumber || tx.rowNumber);
         if (state.editingId === tx.id) resetTxForm();
         state.pendingDelete = null;
-        await loadTransactions();
+        renderAll();
+        setLoading(false);
+        showToast('ลบรายการเรียบร้อยแล้ว', 'success');
       } catch (err) {
+        setLoading(false);
+        state.pendingDelete = null;
         if (err.code === 'UNAUTHORIZED') {
           logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
           return;
         }
         showToast(err.message || 'ลบรายการไม่สำเร็จ', 'error');
-        setLoading(false);
-        state.pendingDelete = null;
       }
     } else {
       state.transactions = state.transactions.filter((t) => t.id !== tx.id);
@@ -1496,6 +1571,7 @@
 
     const periodList = getPeriodTransactions();
     renderKpisAndSplit(periodList);
+    renderAnnualSummary();
     renderFilterOptions(periodList);
     renderTableAndMobileCards(getFilteredTableTransactions(periodList));
     renderCharts(periodList);
@@ -1523,30 +1599,157 @@
       }
     }
 
-    const net = income - expense;
-    const margin = income > 0 ? ((net / income) * 100) : 0;
+    // รายได้จริงของเจ้าของร้าน = ส่วนแบ่ง CEO (60%) หักค่าใช้จ่ายทั้งหมด (EX_Car)
+    const ownerNet = round2(totalCeo - expense);
+    const ownerPct = totalCeo > 0 ? ((ownerNet / totalCeo) * 100) : (expense > 0 ? -100 : 0);
     const dayCount = Math.max(activeIncomeDays.size, 1);
+    const periodLabel = getPeriodRange().label;
+
+    // Hero Card: รายได้จริงของคุณ (60% ก่อนหัก / หลังหัก)
+    const heroNetEl = $('ownerNetAfter');
+    if (heroNetEl) {
+      heroNetEl.textContent = (ownerNet < 0 ? '-' : '') + formatCurrency(Math.abs(ownerNet));
+      heroNetEl.className = `owner-hero-net ${ownerNet >= 0 ? 'positive' : 'negative'}`;
+    }
+    if ($('ownerNetPeriodBadge')) $('ownerNetPeriodBadge').textContent = periodLabel;
+    if ($('ownerBeforeExp')) $('ownerBeforeExp').textContent = formatCurrency(totalCeo);
+    if ($('ownerTotalExp')) $('ownerTotalExp').textContent = '-' + formatCurrency(expense);
+    if ($('ownerNetPct')) $('ownerNetPct').textContent = `${ownerPct >= 0 ? '+' : ''}${ownerPct.toFixed(1)}%`;
 
     $('kpiIncome').textContent = formatCurrency(income);
     $('kpiIncomeCount').textContent = `${incomeCount.toLocaleString('th-TH')} วัน`;
+    if ($('kpiCeoGross')) $('kpiCeoGross').textContent = formatCurrency(totalCeo);
     $('kpiExpense').textContent = formatCurrency(expense);
     $('kpiExpenseCount').textContent = `${expenseCount.toLocaleString('th-TH')} รายการ`;
 
     const netEl = $('kpiNet');
-    netEl.textContent = (net < 0 ? '-' : '') + formatCurrency(Math.abs(net));
-    netEl.style.color = net > 0 ? 'var(--income)' : net < 0 ? 'var(--expense)' : 'var(--text)';
+    netEl.textContent = (ownerNet < 0 ? '-' : '') + formatCurrency(Math.abs(ownerNet));
+    netEl.style.color = ownerNet > 0 ? 'var(--income)' : ownerNet < 0 ? 'var(--expense)' : 'var(--text)';
 
     const marginBadge = $('kpiMarginBadge');
-    marginBadge.textContent = `${margin >= 0 ? '+' : ''}${margin.toFixed(1)}%`;
-    marginBadge.className = `kpi-badge ${net > 0 ? 'badge-income' : net < 0 ? 'badge-expense' : 'badge-neutral'}`;
+    marginBadge.textContent = `${ownerPct >= 0 ? '+' : ''}${ownerPct.toFixed(1)}%`;
+    marginBadge.className = `kpi-badge ${ownerNet > 0 ? 'badge-income' : ownerNet < 0 ? 'badge-expense' : 'badge-neutral'}`;
 
-    $('kpiPeriodLabel').textContent = getPeriodRange().label;
-    $('kpiTotalCount').textContent = list.length.toLocaleString('th-TH');
-    $('kpiDailyAvg').textContent = `เฉลี่ยรับ ${formatCurrency(income / dayCount)}/วัน`;
+    if ($('kpiTotalCount')) $('kpiTotalCount').textContent = list.length.toLocaleString('th-TH');
+    $('kpiDailyAvg').textContent = `เฉลี่ยรับร้าน ${formatCurrency(income / dayCount)}/วัน`;
 
     $('splitCeoVal').textContent = formatCurrency(totalCeo);
     $('splitMgrVal').textContent = formatCurrency(totalMgr);
     $('splitTeamVal').textContent = formatCurrency(totalTeam);
+  }
+
+  function renderAnnualSummary() {
+    const yearSelect = $('annualYearSelect');
+    const tbody = $('annualTableBody');
+    if (!yearSelect || !tbody) return;
+
+    const yearsSet = new Set([String(new Date().getFullYear())]);
+    for (const tx of state.transactions) {
+      const y = String(tx.date || '').slice(0, 4);
+      if (/^\d{4}$/.test(y)) yearsSet.add(y);
+    }
+    const years = Array.from(yearsSet).sort((a, b) => Number(b) - Number(a));
+
+    yearSelect.innerHTML =
+      years.map((y) => `<option value="${y}">ปี ${Number(y) + 543} (${y})</option>`).join('') +
+      '<option value="all_years">สรุปเทียบทุกปี</option>';
+
+    if (state.selectedAnnualYear !== 'all_years' && !years.includes(state.selectedAnnualYear)) {
+      state.selectedAnnualYear = years[0];
+    }
+    yearSelect.value = state.selectedAnnualYear;
+
+    const mNames = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    let totShop = 0, totCeo = 0, totExp = 0;
+    const rowsHtml = [];
+
+    if (state.selectedAnnualYear === 'all_years') {
+      $('annPeriodColHead').textContent = 'ปี';
+      $('annualSubtitle').textContent = 'เปรียบเทียบรายได้ 60% ก่อนหัก และหลังหักค่าใช้จ่ายของทุกปี';
+      for (const y of years) {
+        let shop = 0, ceo = 0, exp = 0;
+        for (const tx of state.transactions) {
+          if (String(tx.date || '').slice(0, 4) !== y) continue;
+          const amt = Number(tx.amount) || 0;
+          if (tx.type === 'income') {
+            shop += amt;
+            ceo += tx.incomeCEO != null ? Number(tx.incomeCEO) : round2(amt * 0.6);
+          } else {
+            exp += amt;
+          }
+        }
+        const net = round2(ceo - exp);
+        totShop += shop; totCeo += ceo; totExp += exp;
+        rowsHtml.push(`
+          <tr>
+            <td><strong>ปี ${Number(y) + 543}</strong> (${y})</td>
+            <td class="text-right">${formatCurrency(shop)}</td>
+            <td class="text-right" style="color:#1d4ed8;font-weight:600">${formatCurrency(ceo)}</td>
+            <td class="text-right amount-expense">${exp > 0 ? '-' : ''}${formatCurrency(exp)}</td>
+            <td class="text-right amount-cell ${net >= 0 ? 'amount-income' : 'amount-expense'}">${net < 0 ? '-' : ''}${formatCurrency(Math.abs(net))}</td>
+          </tr>
+        `);
+      }
+    } else {
+      const targetYear = state.selectedAnnualYear;
+      $('annPeriodColHead').textContent = 'เดือน';
+      $('annualSubtitle').textContent = `สรุปรายเดือนของปี ${Number(targetYear) + 543} (${targetYear}) — รายได้ 60% หักค่าใช้จ่าย`;
+
+      const months = Array.from({ length: 12 }, () => ({ shop: 0, ceo: 0, exp: 0 }));
+      for (const tx of state.transactions) {
+        const d = String(tx.date || '');
+        if (d.slice(0, 4) !== targetYear) continue;
+        const mIdx = parseInt(d.slice(5, 7), 10) - 1;
+        if (mIdx < 0 || mIdx > 11) continue;
+        const amt = Number(tx.amount) || 0;
+        if (tx.type === 'income') {
+          months[mIdx].shop += amt;
+          months[mIdx].ceo += tx.incomeCEO != null ? Number(tx.incomeCEO) : round2(amt * 0.6);
+        } else {
+          months[mIdx].exp += amt;
+        }
+      }
+
+      for (let i = 0; i < 12; i++) {
+        const m = months[i];
+        if (m.shop === 0 && m.exp === 0) continue;
+        const net = round2(m.ceo - m.exp);
+        totShop += m.shop; totCeo += m.ceo; totExp += m.exp;
+        rowsHtml.push(`
+          <tr>
+            <td><strong>${mNames[i]} ${Number(targetYear) + 543}</strong></td>
+            <td class="text-right">${formatCurrency(m.shop)}</td>
+            <td class="text-right" style="color:#1d4ed8;font-weight:600">${formatCurrency(m.ceo)}</td>
+            <td class="text-right amount-expense">${m.exp > 0 ? '-' : ''}${formatCurrency(m.exp)}</td>
+            <td class="text-right amount-cell ${net >= 0 ? 'amount-income' : 'amount-expense'}">${net < 0 ? '-' : ''}${formatCurrency(Math.abs(net))}</td>
+          </tr>
+        `);
+      }
+    }
+
+    const totNet = round2(totCeo - totExp);
+    $('annShopIncome').textContent = formatCurrency(totShop);
+    $('annCeoBefore').textContent = formatCurrency(totCeo);
+    $('annExpense').textContent = '-' + formatCurrency(totExp);
+    const annAfterEl = $('annCeoAfter');
+    annAfterEl.textContent = (totNet < 0 ? '-' : '') + formatCurrency(Math.abs(totNet));
+    annAfterEl.style.color = totNet >= 0 ? 'var(--income)' : 'var(--expense)';
+
+    if (rowsHtml.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">ยังไม่มีข้อมูลในปีที่เลือก</td></tr>';
+      return;
+    }
+
+    rowsHtml.push(`
+      <tr class="annual-total-row">
+        <td>รวมทั้งหมด</td>
+        <td class="text-right">${formatCurrency(totShop)}</td>
+        <td class="text-right" style="color:#1d4ed8">${formatCurrency(totCeo)}</td>
+        <td class="text-right amount-expense">${totExp > 0 ? '-' : ''}${formatCurrency(totExp)}</td>
+        <td class="text-right ${totNet >= 0 ? 'amount-income' : 'amount-expense'}">${totNet < 0 ? '-' : ''}${formatCurrency(Math.abs(totNet))}</td>
+      </tr>
+    `);
+    tbody.innerHTML = rowsHtml.join('');
   }
 
   function renderFilterOptions(periodList) {
@@ -2061,6 +2264,19 @@
     });
     $('customStartDate').addEventListener('change', (e) => { state.customStart = e.target.value; renderAll(); });
     $('customEndDate').addEventListener('change', (e) => { state.customEnd = e.target.value; renderAll(); });
+    $('annualYearSelect').addEventListener('change', (e) => {
+      state.selectedAnnualYear = e.target.value;
+      renderAnnualSummary();
+    });
+
+    // 120-Minute Idle Auto-Logout Activity Tracking (like Banking Apps)
+    const onUserActivity = () => { if (state.session) touchActivity(false); };
+    ['pointerdown', 'keydown', 'touchstart', 'click', 'scroll'].forEach((evt) => {
+      window.addEventListener(evt, onUserActivity, { passive: true });
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkIdleAndExpire();
+    });
 
     // Entry Form
     $('typeIncomeBtn').addEventListener('click', () => setFormType('income'));
