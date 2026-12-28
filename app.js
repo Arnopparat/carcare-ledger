@@ -35,6 +35,10 @@
     categoryChart: null,
     idleTimer: null,
     lastActivityWrite: 0,
+    // Car Login Smoke Engine
+    carMode: 'idle',       // 'idle' | 'rev' | 'privacy' | 'error' | 'launch'
+    smokeRaf: null,
+    smokeParticles: [],
     // Biometric state
     bioSupported: false,
     bioData: null,
@@ -216,6 +220,137 @@
   function setLoading(active, text = 'กำลังดำเนินการ...') {
     $('loadingText').textContent = text;
     $('loadingOverlay').classList.toggle('hidden', !active);
+  }
+
+  /* ==================== Smooth Car Stage & Exhaust Smoke Engine ==================== */
+  function setCarStageMode(mode, caption) {
+    const stage = $('carStage');
+    if (!stage) return;
+    state.carMode = mode;
+    stage.classList.remove('car-state-idle', 'car-state-rev', 'car-state-privacy', 'car-state-error', 'car-state-launch');
+    stage.classList.add('car-state-' + mode);
+    if ($('carStatusCaption') && caption) {
+      $('carStatusCaption').textContent = caption;
+    }
+  }
+
+  function startSmokeEngine() {
+    const canvas = $('smokeCanvas');
+    const stage = $('carStage');
+    if (!canvas || !stage) return;
+    stopSmokeEngine();
+
+    const ctx = canvas.getContext('2d');
+    let lastEmit = 0;
+
+    function syncSize() {
+      const rect = stage.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.round(rect.width * dpr);
+        const h = Math.round(rect.height * dpr);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    }
+
+    function emitPuff(count = 1) {
+      const vehicle = $('carVehicle');
+      if (!vehicle) return;
+      const stageRect = stage.getBoundingClientRect();
+      const carRect = vehicle.getBoundingClientRect();
+      if (stageRect.width === 0) return;
+
+      // Exact exhaust tailpipe tip at rear-left of pickup truck
+      const originX = (carRect.left - stageRect.left) + 5;
+      const originY = (carRect.top - stageRect.top) + 39;
+
+      for (let i = 0; i < count; i++) {
+        const isLaunch = state.carMode === 'launch';
+        const isRev = state.carMode === 'rev';
+        state.smokeParticles.push({
+          x: originX + (Math.random() - 0.5) * 4,
+          y: originY + (Math.random() - 0.5) * 3,
+          vx: -(isLaunch ? (2.6 + Math.random() * 2.2) : isRev ? (1.6 + Math.random() * 1.1) : (0.95 + Math.random() * 0.65)),
+          vy: -(0.22 + Math.random() * 0.45),
+          r: isLaunch ? (5 + Math.random() * 4) : (3.5 + Math.random() * 2.8),
+          grow: isLaunch ? 0.45 : 0.24,
+          alpha: isLaunch ? 0.62 : isRev ? 0.48 : 0.34,
+          fade: isLaunch ? 0.012 : 0.0085,
+          tint: Math.random() < 0.28 ? 'cyan' : 'smoke'
+        });
+      }
+      if (state.smokeParticles.length > 90) {
+        state.smokeParticles.splice(0, state.smokeParticles.length - 90);
+      }
+    }
+
+    function tick(ts) {
+      const loginHidden = $('loginView').classList.contains('hidden');
+      if (loginHidden) {
+        state.smokeRaf = null;
+        return;
+      }
+      syncSize();
+      const rect = stage.getBoundingClientRect();
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      const interval = state.carMode === 'launch' ? 28 : state.carMode === 'rev' ? 68 : 135;
+      if (ts - lastEmit >= interval) {
+        emitPuff(state.carMode === 'launch' ? 3 : 1);
+        lastEmit = ts;
+      }
+
+      for (let i = state.smokeParticles.length - 1; i >= 0; i--) {
+        const p = state.smokeParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= 0.985;
+        p.r += p.grow;
+        p.alpha -= p.fade;
+        if (p.alpha <= 0.01) {
+          state.smokeParticles.splice(i, 1);
+          continue;
+        }
+        const grad = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, p.r);
+        if (p.tint === 'cyan') {
+          grad.addColorStop(0, `rgba(186, 230, 253, ${p.alpha})`);
+          grad.addColorStop(0.55, `rgba(56, 189, 248, ${p.alpha * 0.42})`);
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        } else {
+          grad.addColorStop(0, `rgba(226, 232, 240, ${p.alpha})`);
+          grad.addColorStop(0.55, `rgba(148, 163, 184, ${p.alpha * 0.45})`);
+          grad.addColorStop(1, 'rgba(148, 163, 184, 0)');
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      state.smokeRaf = requestAnimationFrame(tick);
+    }
+
+    state.smokeRaf = requestAnimationFrame(tick);
+  }
+
+  function stopSmokeEngine() {
+    if (state.smokeRaf) {
+      cancelAnimationFrame(state.smokeRaf);
+      state.smokeRaf = null;
+    }
+    state.smokeParticles = [];
+  }
+
+  function playCarLaunchAndEnter() {
+    setCarStageMode('launch', 'ออกตัวเข้าสู่ระบบ... 9/1 คาร์แคร์');
+    setTimeout(() => {
+      stopSmokeEngine();
+      enterApp();
+    }, 820);
   }
 
   /* ==================== Mobile Navigation ==================== */
@@ -590,9 +725,11 @@
 
       setLoading(false);
       showToast('ยืนยันลายนิ้วมือสำเร็จ', 'success');
-      enterApp();
+      playCarLaunchAndEnter();
     } catch (err) {
       setLoading(false);
+      setCarStageMode('error', 'สแกนลายนิ้วมือไม่ผ่าน');
+      setTimeout(() => setCarStageMode('idle', 'พร้อมออกตัว • 9/1 คาร์แคร์'), 1400);
       if (err && err.name === 'NotAllowedError') {
         showLoginError('ยกเลิกการสแกนลายนิ้วมือ หรือสแกนไม่ผ่าน กรุณาลองใหม่');
       } else if (err && err.code === 'DEVICE_REVOKED') {
@@ -724,9 +861,11 @@
       }
 
       $('loginPassword').value = '';
-      enterApp();
+      playCarLaunchAndEnter();
     } catch (err) {
       if (err.code === 'INVALID_CREDENTIALS') recordLoginFailure();
+      setCarStageMode('error', 'รหัสผ่านไม่ถูกต้อง');
+      setTimeout(() => setCarStageMode('idle', 'พร้อมออกตัว • 9/1 คาร์แคร์'), 1500);
       showLoginError(err.message || 'ไม่สามารถเข้าสู่ระบบได้');
     } finally {
       btn.disabled = false;
@@ -741,12 +880,15 @@
     state.transactions = [];
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
+    setCarStageMode('idle', 'พร้อมออกตัว • 9/1 คาร์แคร์');
+    startSmokeEngine();
     updateConnectionIndicators();
     updateBiometricUI();
     showLoginError(reason || '');
   }
 
   async function enterApp() {
+    stopSmokeEngine();
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
     startIdleWatcher();
@@ -2148,9 +2290,21 @@
 
   /* ==================== Event Bindings & Init ==================== */
   function bindEvents() {
-    // Login & Biometric
+    // Login & Biometric + Interactive Car Reactions
     $('loginForm').addEventListener('submit', handleLoginSubmit);
-    $('biometricLoginBtn').addEventListener('click', loginWithBiometric);
+    $('loginUsername').addEventListener('focus', () => setCarStageMode('rev', 'สตาร์ทเครื่อง • กำลังกรอกชื่อผู้ใช้'));
+    $('loginUsername').addEventListener('input', () => setCarStageMode('rev', 'เร่งเครื่องเบาๆ • กำลังกรอกชื่อผู้ใช้'));
+    $('loginUsername').addEventListener('blur', () => {
+      if (state.carMode === 'rev') setCarStageMode('idle', 'พร้อมออกตัว • 9/1 คาร์แคร์');
+    });
+    $('loginPassword').addEventListener('focus', () => setCarStageMode('privacy', 'โหมดส่วนตัว • กำลังกรอกรหัสผ่าน'));
+    $('loginPassword').addEventListener('blur', () => {
+      if (state.carMode === 'privacy') setCarStageMode('idle', 'พร้อมออกตัว • 9/1 คาร์แคร์');
+    });
+    $('biometricLoginBtn').addEventListener('click', () => {
+      setCarStageMode('rev', 'กำลังสแกนลายนิ้วมือ...');
+      loginWithBiometric();
+    });
     $('enableBioBtn').addEventListener('click', enableBiometricOnThisDevice);
     $('promoEnableBioBtn').addEventListener('click', enableBiometricOnThisDevice);
     $('dismissBioPromoBtn').addEventListener('click', () => {
@@ -2490,6 +2644,8 @@
     } else {
       $('loginView').classList.remove('hidden');
       $('appView').classList.add('hidden');
+      setCarStageMode('idle', 'พร้อมออกตัว • 9/1 คาร์แคร์');
+      startSmokeEngine();
     }
   }
 
