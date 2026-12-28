@@ -3,10 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#2563eb" />
+  <meta name="theme-color" content="#0ea5e9" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="9/1 CarCare" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="9/1 คาร์แคร์" />
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="apple-touch-icon" href="logo.png" />
   <link rel="manifest" href="manifest.json" />
   <title>9/1 CarCare Ledger — ระบบบันทึกรายรับ-รายจ่าย</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -18,22 +20,100 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <!-- ==================== LOGIN SCREEN ==================== -->
+  <!-- ==================== LOGIN SCREEN (9/1 CarCare Neon Edition) ==================== -->
   <section id="loginView" class="login-screen" aria-label="เข้าสู่ระบบ">
     <div class="login-bg-glow glow-1"></div>
     <div class="login-bg-glow glow-2"></div>
+    <div class="login-bubbles" aria-hidden="true">
+      <span class="foam-bubble b1"></span>
+      <span class="foam-bubble b2"></span>
+      <span class="foam-bubble b3"></span>
+      <span class="foam-bubble b4"></span>
+      <span class="foam-bubble b5"></span>
+      <span class="foam-bubble b6"></span>
+    </div>
 
     <div class="login-card">
-      <div class="login-brand">
-        <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5l2-5.5A2 2 0 016.88 6.5h10.24A2 2 0 0119 8l2 5.5M5 13.5h14M6 17.5a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm15 0a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM4.5 13.5v4m15-4v4" />
+      <!-- Store Logo Header -->
+      <div class="login-logo-hero">
+        <div class="logo-aura">
+          <img src="logo.png" alt="โลโก้ร้าน 9/1 คาร์แคร์" class="store-logo-img" />
+        </div>
+        <h1 id="loginAppName" class="sr-only-select">9/1 CarCare Ledger</h1>
+        <p id="loginAppSubtitle" class="login-hero-sub">ระบบบันทึกรายรับ - รายจ่าย • 9/1 คาร์แคร์</p>
+      </div>
+
+      <!-- Interactive Smooth Moving Car Stage with Exhaust Smoke -->
+      <div id="carStage" class="car-stage car-state-idle" aria-hidden="true">
+        <canvas id="smokeCanvas" class="smoke-canvas"></canvas>
+        <div class="road-surface">
+          <div class="road-dashes"></div>
+        </div>
+        <div id="carVehicle" class="car-vehicle">
+          <!-- Glowing Headlight Beam -->
+          <div class="headlight-beam"></div>
+          <!-- Neon Pickup Truck SVG matching 9/1 CarCare Logo -->
+          <svg class="pickup-svg" viewBox="0 0 180 76" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="truckBodyGrad" x1="18" y1="14" x2="156" y2="54" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38bdf8" />
+                <stop offset="50%" stop-color="#0284c7" />
+                <stop offset="100%" stop-color="#1d4ed8" />
+              </linearGradient>
+              <linearGradient id="cabGlassGrad" x1="56" y1="16" x2="108" y2="32" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.9" />
+                <stop offset="100%" stop-color="#0f172a" stop-opacity="0.95" />
+              </linearGradient>
+            </defs>
+            <!-- Exhaust Tailpipe -->
+            <rect x="6" y="45" width="14" height="5" rx="2" fill="#94a3b8" />
+            <ellipse cx="6.5" cy="47.5" rx="1.5" ry="2.4" fill="#334155" />
+            <!-- Underbody Shadow -->
+            <ellipse cx="92" cy="68" rx="68" ry="5" fill="#000" fill-opacity="0.45" />
+            <!-- Chassis / Truck Body -->
+            <g class="truck-chassis">
+              <!-- Bed + Cab Silhouette -->
+              <path d="M18 33 H52 L64 14 H108 L124 29 H158 C163 29 166 33 166 38 V50 C166 53 163 55 159 55 H22 C18 55 16 52 16 48 V36 C16 34 17 33 18 33 Z" fill="url(#truckBodyGrad)" stroke="#7dd3fc" stroke-width="1.4" />
+              <!-- Bed Rail Highlight -->
+              <line x1="20" y1="35" x2="52" y2="35" stroke="#bae6fd" stroke-width="1.6" stroke-linecap="round" />
+              <!-- Windows -->
+              <path d="M67 17 H84 V30 H58 L67 17 Z" fill="url(#cabGlassGrad)" />
+              <path d="M88 17 H106 L118 30 H88 V17 Z" fill="url(#cabGlassGrad)" />
+              <!-- Door Line & Handle -->
+              <line x1="86" y1="17" x2="86" y2="52" stroke="#0c4a6e" stroke-width="1.3" />
+              <rect x="75" y="35" width="6" height="2.2" rx="1" fill="#e0f2fe" />
+              <rect x="93" y="35" width="6" height="2.2" rx="1" fill="#e0f2fe" />
+              <!-- Front Grille + Bullbar -->
+              <rect x="160" y="33" width="6" height="14" rx="2" fill="#0f172a" stroke="#38bdf8" stroke-width="1" />
+              <!-- Headlight LED -->
+              <rect class="svg-headlight" x="155" y="33" width="9" height="6" rx="2" fill="#e0f2fe" />
+              <!-- Taillight -->
+              <rect class="svg-taillight" x="16" y="35" width="5" height="9" rx="1.5" fill="#fb7185" />
+              <!-- Wheel Arches -->
+              <path d="M31 55 A16 16 0 0 1 63 55" fill="#060c1a" />
+              <path d="M119 55 A16 16 0 0 1 151 55" fill="#060c1a" />
+              <!-- Side Neon Accent Stripe -->
+              <line x1="25" y1="45" x2="152" y2="45" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.2" />
+            </g>
+            <!-- Rear Wheel -->
+            <g class="wheel-spin" transform="translate(47, 56)">
+              <circle r="13" fill="#0f172a" stroke="#334155" stroke-width="2.5" />
+              <circle r="7.5" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5" />
+              <line x1="-6" y1="0" x2="6" y2="0" stroke="#bae6fd" stroke-width="1.5" />
+              <line x1="0" y1="-6" x2="0" y2="6" stroke="#bae6fd" stroke-width="1.5" />
+              <circle r="2.2" fill="#e0f2fe" />
+            </g>
+            <!-- Front Wheel -->
+            <g class="wheel-spin" transform="translate(135, 56)">
+              <circle r="13" fill="#0f172a" stroke="#334155" stroke-width="2.5" />
+              <circle r="7.5" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5" />
+              <line x1="-6" y1="0" x2="6" y2="0" stroke="#bae6fd" stroke-width="1.5" />
+              <line x1="0" y1="-6" x2="0" y2="6" stroke="#bae6fd" stroke-width="1.5" />
+              <circle r="2.2" fill="#e0f2fe" />
+            </g>
           </svg>
         </div>
-        <div>
-          <h1 id="loginAppName">9/1 CarCare Ledger</h1>
-          <p id="loginAppSubtitle">ระบบบันทึกรายรับ - รายจ่าย (IN_Car / EX_Car)</p>
-        </div>
+        <div id="carStatusCaption" class="car-status-caption">พร้อมออกตัว • 9/1 คาร์แคร์</div>
       </div>
 
       <div id="loginModeBanner" class="mode-banner mode-local">
@@ -131,11 +211,7 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="topbar-left">
-          <div class="brand-logo brand-logo-sm" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5l2-5.5A2 2 0 016.88 6.5h10.24A2 2 0 0119 8l2 5.5M5 13.5h14M6 17.5a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm15 0a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM4.5 13.5v4m15-4v4" />
-            </svg>
-          </div>
+          <img src="logo.png" alt="9/1 คาร์แคร์" class="topbar-logo-img" />
           <div class="topbar-brand-text">
             <div class="topbar-title" id="topbarAppName">9/1 CarCare Ledger</div>
             <div class="topbar-sub">
