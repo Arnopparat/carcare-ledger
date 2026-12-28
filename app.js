@@ -19,8 +19,11 @@
     apiUrl: '',
     session: null,
     transactions: [],
+    activeBusiness: 'carcare', // 'carcare' | 'palm' | 'all'
+    formBusiness: 'carcare',   // 'carcare' | 'palm'
+    ocrMode: 'carcare',        // 'carcare' | 'palm'
     mobileTab: 'overview', // 'overview' | 'entry' | 'ocr' | 'history'
-    formType: 'income',    // 'income' (IN_Car) | 'expense' (EX_Car)
+    formType: 'income',    // 'income' | 'expense'
     editingId: null,
     period: 'this_month',
     customStart: '',
@@ -36,18 +39,20 @@
     idleTimer: null,
     lastActivityWrite: 0,
     // Car Login Smoke Engine
-    carMode: 'idle',       // 'idle' | 'rev' | 'privacy' | 'error' | 'launch'
+    carMode: 'idle',
     smokeRaf: null,
     smokeParticles: [],
     // Biometric state
     bioSupported: false,
     bioData: null,
-    // OCR state
+    // OCR state (CarCare + Multi-Bill Palm)
     serverOcrConfigured: false,
     ocrImageBase64: '',
     ocrMimeType: 'image/jpeg',
     ocrItems: [],
-    ocrWritten: { grand: 0, cash: 0, transfer: 0, notes: '' }
+    ocrWritten: { grand: 0, cash: 0, transfer: 0, notes: '' },
+    ocrPalmFiles: [],
+    ocrPalmBills: []
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1426,25 +1431,354 @@
     $('ocrCameraInput').value = '';
   }
 
+  /* ==================== Multi-Business Switcher & Palm Oil OCR ==================== */
+  function setActiveBusiness(biz) {
+    state.activeBusiness = (biz === 'palm' || biz === 'all') ? biz : 'carcare';
+    document.querySelectorAll('#businessSwitcher .biz-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.biz === state.activeBusiness);
+    });
+
+    if (state.activeBusiness === 'carcare' || state.activeBusiness === 'palm') {
+      if (!state.editingId) setFormBusiness(state.activeBusiness);
+      setOcrMode(state.activeBusiness);
+    }
+
+    // Update quick action button subtitles on mobile Overview
+    if (state.activeBusiness === 'palm') {
+      $('quickIncTitle').textContent = 'เพิ่มรายรับปาล์ม';
+      $('quickIncSub').textContent = 'ลงชีต IN_Palm (หลายบิล/วัน)';
+      $('quickExpTitle').textContent = 'เพิ่มรายจ่ายปาล์ม';
+      $('quickExpSub').textContent = 'ลงชีต EX_Palm (ค่าตัด/ปุ๋ย)';
+      $('quickOcrTitle').textContent = 'สแกนใบชั่งปาล์ม (AI OCR)';
+      $('quickOcrSub').textContent = 'เลือกหลายบิลพร้อมกัน + บันทึกค่าตัดได้';
+    } else if (state.activeBusiness === 'all') {
+      $('quickIncTitle').textContent = 'เพิ่มรายรับ';
+      $('quickIncSub').textContent = 'คาร์แคร์ หรือ ปาล์มน้ำมัน';
+      $('quickExpTitle').textContent = 'เพิ่มรายจ่าย';
+      $('quickExpSub').textContent = 'คาร์แคร์ หรือ ปาล์มน้ำมัน';
+      $('quickOcrTitle').textContent = 'สแกนรูปบิลด้วย AI OCR';
+      $('quickOcrSub').textContent = 'รองรับทั้งสมุดคาร์แคร์ & ใบชั่งปาล์ม';
+    } else {
+      $('quickIncTitle').textContent = 'เพิ่มรายรับ';
+      $('quickIncSub').textContent = 'ลงชีต IN_Car';
+      $('quickExpTitle').textContent = 'เพิ่มรายจ่าย';
+      $('quickExpSub').textContent = 'ลงชีต EX_Car';
+      $('quickOcrTitle').textContent = 'สแกนรูปสมุดรายรับ (AI OCR)';
+      $('quickOcrSub').textContent = 'อ่านตารางรายสัปดาห์จาก LINE ลง IN_Car';
+    }
+
+    renderAll();
+  }
+
+  function setFormBusiness(biz) {
+    state.formBusiness = biz === 'palm' ? 'palm' : 'carcare';
+    document.querySelectorAll('#formBizSwitch .form-biz-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.formBiz === state.formBusiness);
+    });
+    setFormType(state.formType);
+  }
+
+  function setOcrMode(mode) {
+    state.ocrMode = mode === 'palm' ? 'palm' : 'carcare';
+    document.querySelectorAll('#ocrModeTabs .ocr-mode-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.ocrMode === state.ocrMode);
+    });
+    $('ocrCarcareWrap').classList.toggle('hidden', state.ocrMode !== 'carcare');
+    $('ocrPalmWrap').classList.toggle('hidden', state.ocrMode !== 'palm');
+  }
+
+  async function handlePalmImagesSelected(fileList) {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    setLoading(true, `กำลังเตรียมรูปใบชั่งปาล์ม ${files.length} รูป...`);
+    try {
+      for (const f of files) {
+        const compressed = await compressImageFile(f, 1600, 0.88);
+        state.ocrPalmFiles.push({ ...compressed, name: f.name });
+      }
+      renderPalmThumbs();
+      $('ocrPalmThumbsWrap').classList.remove('hidden');
+      showToast(`เพิ่มรูปใบชั่งแล้วทั้งหมด ${state.ocrPalmFiles.length} รูป กด "อ่านใบชั่งปาล์มทั้งหมด" ได้เลยครับ`, 'success');
+    } catch (err) {
+      showToast(err.message || 'เปิดรูปไม่สำเร็จ', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function renderPalmThumbs() {
+    $('ocrPalmThumbs').innerHTML = state.ocrPalmFiles.map((f, i) => `
+      <div class="palm-thumb-item">
+        <img src="${f.dataUrl}" alt="ใบชั่ง ${i + 1}" />
+        <span class="palm-thumb-badge">บิลที่ ${i + 1}</span>
+      </div>
+    `).join('');
+  }
+
+  async function runDirectBrowserGeminiPalmOcr(apiKey, model, imageBase64, mimeType) {
+    const prompt = [
+      'อ่านใบชั่งน้ำหนักปาล์มทะลายจากลานเท (เช่น บ่าว-ฝน ลานเท) แม้ว่ารูปจะตะแคงข้าง:',
+      '- date: วันที่ชั่งรูปแบบ YYYY-MM-DD (ค.ศ. เช่น 6/12/2026 -> 2026-12-06)',
+      '- billNo: เลขที่ใบชั่ง, larn: ชื่อลานเท, weightKg: น้ำหนักสุทธิ (กก.), pricePerKg: ราคา/กก., totalAmount: จำนวนเงินสุทธิ',
+      '- remark: ลายมือเพิ่มเติมบนบิล, suggestedCutFee: ค่าจ้างตัดปาล์มถ้ามีเขียนไว้บนบิล (ถ้าไม่มีใส่ 0)'
+    ].join('\n');
+    const schema = {
+      type: 'object',
+      properties: {
+        date: { type: 'string' }, billNo: { type: 'string' }, larn: { type: 'string' },
+        weightKg: { type: 'number' }, pricePerKg: { type: 'number' }, totalAmount: { type: 'number' },
+        remark: { type: 'string' }, suggestedCutFee: { type: 'number' }
+      },
+      required: ['date', 'billNo', 'larn', 'weightKg', 'pricePerKg', 'totalAmount', 'remark', 'suggestedCutFee']
+    };
+    const res = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        model, store: false, generation_config: { thinking_level: 'low' },
+        input: [{ type: 'image', data: imageBase64, mime_type: mimeType, resolution: 'high' }, { type: 'text', text: prompt }],
+        response_format: { type: 'text', mime_type: 'application/json', schema }
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error((data.error && data.error.message) || `Gemini Error (${res.status})`);
+    let out = '';
+    if (Array.isArray(data.steps)) {
+      out = data.steps.filter((s) => s.type === 'model_output' && Array.isArray(s.content))
+        .flatMap((s) => s.content).filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('');
+    }
+    if (!out) throw new Error('AI ไม่ได้ส่งข้อความผลลัพธ์กลับมา');
+    return JSON.parse(out);
+  }
+
+  async function runPalmOcrAnalysis() {
+    if (state.ocrPalmFiles.length === 0) return showToast('กรุณาเลือกรูปใบชั่งปาล์มก่อน', 'error');
+    if (!isOcrReady()) {
+      showToast('กรุณาตั้งค่า Gemini API Key ก่อนใช้งาน OCR', 'error');
+      openSettingsModal();
+      return;
+    }
+
+    const model = ($('ocrModelSelect') && $('ocrModelSelect').value) || 'gemini-3.5-flash-lite';
+    setLoading(true, `AI กำลังอ่านใบชั่งปาล์ม ${state.ocrPalmFiles.length} บิล...`);
+    try {
+      const results = [];
+      let detectedCutFee = 0;
+
+      for (let i = 0; i < state.ocrPalmFiles.length; i++) {
+        const f = state.ocrPalmFiles[i];
+        setLoading(true, `กำลังอ่านบิลที่ ${i + 1} / ${state.ocrPalmFiles.length}...`);
+        let parsed;
+        if (state.serverOcrConfigured && isSheetsMode()) {
+          const res = await apiCall({
+            action: 'ocr_parse_palm',
+            token: state.session.token,
+            imageBase64: f.base64,
+            mimeType: f.mimeType,
+            model
+          });
+          parsed = res.result;
+        } else {
+          parsed = await runDirectBrowserGeminiPalmOcr(getLocalGeminiKey(), model, f.base64, f.mimeType);
+        }
+        const d = /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.date || '')) ? String(parsed.date) : todayIso();
+        results.push({
+          date: d,
+          billNo: String(parsed.billNo || '').trim(),
+          larn: String(parsed.larn || 'บ่าว-ฝน ลานเท').trim() || 'บ่าว-ฝน ลานเท',
+          weightKg: round2(Number(parsed.weightKg) || 0),
+          pricePerKg: round2(Number(parsed.pricePerKg) || 0),
+          totalAmount: round2(Number(parsed.totalAmount) || 0),
+          remark: String(parsed.remark || '').trim()
+        });
+        if (Number(parsed.suggestedCutFee) > 0) {
+          detectedCutFee = round2(detectedCutFee + Number(parsed.suggestedCutFee));
+        }
+      }
+
+      state.ocrPalmBills = results;
+      $('ocrPalmCutFee').value = detectedCutFee > 0 ? detectedCutFee : '';
+      $('ocrPalmResultSection').classList.remove('hidden');
+      renderPalmOcrResults();
+      $('ocrPalmResultSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      showToast(`อ่านใบชั่งปาล์มครบ ${results.length} บิลเรียบร้อยแล้ว!`, 'success');
+    } catch (err) {
+      showToast(err.message || 'อ่านใบชั่งไม่สำเร็จ', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function renderPalmOcrResults() {
+    const bills = state.ocrPalmBills;
+    updatePalmOcrTotalsOnly();
+
+    const box = $('ocrPalmBillsList');
+    if (bills.length === 0) {
+      box.innerHTML = '<div class="m-tx-empty">ไม่มีรายการบิล กด "+ เพิ่มบิลเอง" เพื่อเพิ่ม</div>';
+      return;
+    }
+
+    box.innerHTML = bills.map((b, idx) => `
+      <div class="ocr-item-card" data-palm-idx="${idx}">
+        <div class="ocr-item-grid-top">
+          <div class="ocr-mini-field ocr-date-field">
+            <label>วันที่ชั่ง</label>
+            <input type="date" data-palm-field="date" value="${escapeHtml(b.date)}" />
+          </div>
+          <div class="ocr-mini-field">
+            <label>ลานเท</label>
+            <input type="text" data-palm-field="larn" value="${escapeHtml(b.larn)}" />
+          </div>
+          <div class="ocr-mini-field">
+            <label>เลขที่บิล</label>
+            <input type="text" data-palm-field="billNo" value="${escapeHtml(b.billNo)}" />
+          </div>
+          <button type="button" class="row-action-btn delete" data-palm-del="${idx}" style="margin-top:14px;">ลบ</button>
+        </div>
+        <div class="ocr-item-grid-money">
+          <div class="ocr-mini-field">
+            <label>น้ำหนัก (กก.)</label>
+            <input type="number" step="0.1" min="0" inputmode="decimal" data-palm-field="weightKg" value="${b.weightKg}" />
+          </div>
+          <div class="ocr-mini-field">
+            <label>ราคา/กก. (บาท)</label>
+            <input type="number" step="0.01" min="0" inputmode="decimal" data-palm-field="pricePerKg" value="${b.pricePerKg}" />
+          </div>
+          <div class="ocr-mini-field">
+            <label>ยอดเงินสุทธิ (บาท)</label>
+            <input type="number" step="0.01" min="0" inputmode="decimal" data-palm-field="totalAmount" value="${b.totalAmount}" />
+          </div>
+        </div>
+        <div class="ocr-mini-field">
+          <label>หมายเหตุบนบิล</label>
+          <input type="text" data-palm-field="remark" value="${escapeHtml(b.remark)}" placeholder="เช่น เงินอยู่ที่แม่ / เที่ยวที่ 1" />
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function updatePalmOcrTotalsOnly() {
+    const bills = state.ocrPalmBills;
+    let totalKg = 0, totalAmt = 0;
+    for (const b of bills) {
+      totalKg = round2(totalKg + (Number(b.weightKg) || 0));
+      totalAmt = round2(totalAmt + (Number(b.totalAmount) || 0));
+    }
+    const avgPrice = totalKg > 0 ? round2(totalAmt / totalKg) : 0;
+    const cutFee = round2(parseFloat($('ocrPalmCutFee').value) || 0);
+
+    $('ocrPalmBillCount').textContent = `${bills.length} บิล`;
+    $('ocrPalmWeightTotal').textContent = `${totalKg.toLocaleString('th-TH')} กก.`;
+    $('ocrPalmAvgPrice').textContent = `฿${avgPrice.toFixed(2)}`;
+    $('ocrPalmGrandTotal').textContent = formatCurrency(totalAmt);
+
+    $('ocrPalmBatchSaveBtn').disabled = bills.length === 0;
+    $('ocrPalmBatchSaveBtn').textContent = bills.length
+      ? `บันทึก ${bills.length} บิลลง IN_Palm (${formatCurrency(totalAmt)})${cutFee > 0 ? ` + ค่าตัด ${formatCurrency(cutFee)}` : ''}`
+      : 'บันทึกบิลปาล์มทั้งหมดลงชีต IN_Palm';
+  }
+
+  async function savePalmOcrBatch() {
+    if (state.ocrPalmBills.length === 0) return showToast('ไม่มีรายการบิลปาล์มสำหรับบันทึก', 'error');
+    const cutFee = round2(parseFloat($('ocrPalmCutFee').value) || 0);
+    const cutDetails = $('ocrPalmCutDetails').value.trim() || 'ค่าจ้างตัดปาล์ม';
+    const firstDate = state.ocrPalmBills[0].date || todayIso();
+
+    const expenseObj = cutFee > 0 ? {
+      date: firstDate,
+      category: 'ค่าจ้างตัดปาล์ม',
+      details: cutDetails,
+      amount: cutFee,
+      remark: `รอบขายปาล์ม ${state.ocrPalmBills.length} บิล`
+    } : null;
+
+    if (isSheetsMode()) {
+      setLoading(true, `กำลังบันทึก ${state.ocrPalmBills.length} บิลลงชีต IN_Palm...`);
+      try {
+        const res = await apiCall({
+          action: 'batch_add_palm',
+          token: state.session.token,
+          bills: state.ocrPalmBills,
+          expense: expenseObj
+        });
+        for (const tx of (res.transactions || [])) {
+          applyUpsertLocal(tx);
+        }
+        renderAll();
+        setLoading(false);
+        showToast(`บันทึกข้อมูลปาล์มน้ำมัน ${res.savedCount || state.ocrPalmBills.length} รายการเรียบร้อย!`, 'success');
+        clearPalmOcrWorkspace();
+        setActiveBusiness('palm');
+        setMobileTab('overview');
+      } catch (err) {
+        setLoading(false);
+        if (err.code === 'UNAUTHORIZED') { logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'); return; }
+        showToast(err.message || 'บันทึกไม่สำเร็จ', 'error');
+      }
+    } else {
+      for (const b of state.ocrPalmBills) {
+        state.transactions.unshift({
+          id: `PIN-LOCAL-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          business: 'palm', type: 'income', date: b.date, category: b.larn,
+          billNo: b.billNo, larn: b.larn, weightKg: b.weightKg, pricePerKg: b.pricePerKg,
+          details: (b.billNo ? `บิล #${b.billNo} • ` : '') + `${b.weightKg} กก. × ฿${b.pricePerKg.toFixed(2)}`,
+          amount: b.totalAmount, remark: b.remark
+        });
+      }
+      if (expenseObj) {
+        state.transactions.unshift({
+          id: `PEX-LOCAL-${Date.now()}`, business: 'palm', type: 'expense',
+          date: expenseObj.date, category: expenseObj.category, details: expenseObj.details,
+          amount: expenseObj.amount, remark: expenseObj.remark
+        });
+      }
+      saveLocalTransactions(state.transactions);
+      clearPalmOcrWorkspace();
+      setActiveBusiness('palm');
+      setMobileTab('overview');
+      showToast('บันทึกข้อมูลปาล์มน้ำมัน (โหมดในเครื่อง) เรียบร้อย', 'success');
+    }
+  }
+
+  function clearPalmOcrWorkspace() {
+    state.ocrPalmFiles = [];
+    state.ocrPalmBills = [];
+    $('ocrPalmThumbs').innerHTML = '';
+    $('ocrPalmThumbsWrap').classList.add('hidden');
+    $('ocrPalmResultSection').classList.add('hidden');
+    $('ocrPalmGalleryInput').value = '';
+    $('ocrPalmCameraInput').value = '';
+    $('ocrPalmCutFee').value = '';
+  }
+
   /* ==================== Fast Local State Patchers (Zero 2nd Round-Trip) ==================== */
   function applyUpsertLocal(tx, oldId) {
     if (!tx) return;
+    const biz = tx.business === 'palm' ? 'palm' : 'carcare';
+    tx.business = biz;
     if (oldId && oldId !== tx.id) {
       state.transactions = state.transactions.filter((t) => t.id !== oldId);
     }
-    const idx = state.transactions.findIndex((t) => t.id === tx.id || (tx.type === 'income' && t.type === 'income' && t.date === tx.date));
+    const idx = state.transactions.findIndex((t) =>
+      t.id === tx.id ||
+      (biz === 'carcare' && (t.business || 'carcare') === 'carcare' && tx.type === 'income' && t.type === 'income' && t.date === tx.date)
+    );
     if (idx >= 0) state.transactions[idx] = tx;
     else state.transactions.unshift(tx);
   }
 
-  function applyDeleteLocal(id, type, deletedRowNumber) {
+  function applyDeleteLocal(id, type, deletedRowNumber, business) {
     state.transactions = state.transactions.filter((t) => t.id !== id);
-    // แท็บ EX_Car ลบทั้งแถว จึงเลื่อน rowNumber ของแถวด้านล่างขึ้น 1 ให้ตรงกับ Google Sheet เสมอ
-    if (type === 'expense' && deletedRowNumber) {
+    const biz = business === 'palm' ? 'palm' : 'carcare';
+    // แท็บ EX_Car, IN_Palm, EX_Palm ลบทั้งแถว จึงเลื่อน rowNumber ของแถวด้านล่างขึ้น 1
+    const deletesPhysicalRow = (biz === 'palm') || (biz === 'carcare' && type === 'expense');
+    if (deletesPhysicalRow && deletedRowNumber) {
+      const prefix = biz === 'palm' ? (type === 'income' ? 'PIN-' : 'PEX-') : 'EX-';
       for (const t of state.transactions) {
-        if (t.type === 'expense' && t.rowNumber > deletedRowNumber) {
+        if ((t.business || 'carcare') === biz && t.type === type && t.rowNumber > deletedRowNumber) {
           t.rowNumber -= 1;
-          t.id = `EX-${t.rowNumber}`;
+          t.id = `${prefix}${t.rowNumber}`;
         }
       }
     }
@@ -1480,6 +1814,9 @@
   async function handleTxSubmit(e) {
     e.preventDefault();
 
+    const biz = state.formBusiness;
+    const isPalm = biz === 'palm';
+    const isInc = state.formType === 'income';
     const date = $('txDate').value;
     const amount = parseFloat($('txAmount').value);
     let category = $('txCategory').value;
@@ -1489,52 +1826,58 @@
     const mergeRadio = document.querySelector('input[name="incomeMergeMode"]:checked');
     const mergeMode = mergeRadio ? mergeRadio.value : 'accumulate';
 
+    // Palm-specific fields
+    const weightKg = round2(parseFloat($('txPalmWeight').value) || 0);
+    const pricePerKg = round2(parseFloat($('txPalmPriceKg').value) || 0);
+    const billNo = $('txPalmBillNo').value.trim();
+    const larn = $('txPalmLarn').value.trim() || 'บ่าว-ฝน ลานเท';
+
     if (!date) return showToast('กรุณาเลือกวันที่', 'error');
-    if (isNaN(amount) || amount < 0 || (state.formType === 'expense' && amount <= 0)) {
-      return showToast(state.formType === 'expense' ? 'กรุณาระบุราคารายจ่ายที่มากกว่า 0' : 'กรุณาระบุยอดรายรับที่ถูกต้อง', 'error');
+    if (isNaN(amount) || amount < 0 || ((!isInc || isPalm) && amount <= 0)) {
+      return showToast('กรุณาระบุจำนวนเงินที่มากกว่า 0', 'error');
     }
-    if (!category) return showToast('กรุณาระบุหมวดหมู่', 'error');
-    if (state.formType === 'expense' && !details) {
-      return showToast('กรุณาระบุรายละเอียดรายจ่าย (Details)', 'error');
-    }
+    if (!isPalm && !category) return showToast('กรุณาระบุหมวดหมู่', 'error');
+    if (!isInc && !details) return showToast('กรุณาระบุรายละเอียดรายจ่าย', 'error');
 
     const isEditing = Boolean(state.editingId);
     const cleanAmt = round2(amount);
+    const prefix = isPalm ? (isInc ? 'PIN' : 'PEX') : (isInc ? 'IN' : 'EX');
     const txPayload = {
-      id: isEditing ? state.editingId : `${state.formType === 'income' ? 'IN' : 'EX'}-LOCAL-${Date.now()}`,
+      id: isEditing ? state.editingId : `${prefix}-LOCAL-${Date.now()}`,
+      business: biz,
       type: state.formType,
       date,
-      category,
-      details: state.formType === 'income' ? `รายรับประจำวัน ${category}` : details,
+      category: isPalm && isInc ? larn : (category || 'ค่าจ้างตัดปาล์ม'),
+      billNo: isPalm && isInc ? billNo : '',
+      larn: isPalm && isInc ? larn : '',
+      weightKg: isPalm && isInc ? weightKg : 0,
+      pricePerKg: isPalm && isInc ? pricePerKg : 0,
+      details: isPalm && isInc
+        ? ((billNo ? `บิล #${billNo} • ` : '') + `${weightKg} กก. × ฿${pricePerKg.toFixed(2)}`)
+        : (isInc ? `รายรับประจำวัน ${category}` : details),
       amount: cleanAmt,
-      incomeCEO: state.formType === 'income' ? round2(cleanAmt * window.APP_CONFIG.INCOME_SPLIT.CEO) : 0,
-      incomeManager: state.formType === 'income' ? round2(cleanAmt * window.APP_CONFIG.INCOME_SPLIT.MANAGER) : 0,
-      incomeTeam: state.formType === 'income' ? round2(cleanAmt * window.APP_CONFIG.INCOME_SPLIT.TEAM) : 0,
+      incomeCEO: !isPalm && isInc ? round2(cleanAmt * window.APP_CONFIG.INCOME_SPLIT.CEO) : 0,
+      incomeManager: !isPalm && isInc ? round2(cleanAmt * window.APP_CONFIG.INCOME_SPLIT.MANAGER) : 0,
+      incomeTeam: !isPalm && isInc ? round2(cleanAmt * window.APP_CONFIG.INCOME_SPLIT.TEAM) : 0,
       remark,
       mergeMode
     };
 
+    const sheetLabel = isPalm ? (isInc ? 'IN_Palm' : 'EX_Palm') : (isInc ? 'IN_Car' : 'EX_Car');
+
     if (isSheetsMode()) {
-      setLoading(true, isEditing ? 'กำลังบันทึกการแก้ไข...' : `กำลังบันทึกลง ${state.formType === 'income' ? 'IN_Car' : 'EX_Car'}...`);
+      setLoading(true, isEditing ? 'กำลังบันทึกการแก้ไข...' : `กำลังบันทึกลง ${sheetLabel}...`);
       try {
         const res = await apiCall({ action: isEditing ? 'update' : 'add', token: state.session.token, transaction: txPayload });
         applyUpsertLocal(res.transaction, res.oldId || (isEditing ? state.editingId : null));
         resetTxForm();
         renderAll();
         setLoading(false);
-        showToast(
-          isEditing
-            ? 'แก้ไขรายการเรียบร้อยแล้ว'
-            : `บันทึก${state.formType === 'income' ? 'รายรับลง IN_Car' : 'รายจ่ายลง EX_Car'} เรียบร้อยแล้ว`,
-          'success'
-        );
+        showToast(isEditing ? 'แก้ไขรายการเรียบร้อยแล้ว' : `บันทึกข้อมูลลง ${sheetLabel} เรียบร้อยแล้ว`, 'success');
         if (window.innerWidth <= 768) setMobileTab('overview');
       } catch (err) {
         setLoading(false);
-        if (err.code === 'UNAUTHORIZED') {
-          logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
-          return;
-        }
+        if (err.code === 'UNAUTHORIZED') { logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'); return; }
         showToast(err.message || 'บันทึกข้อมูลไม่สำเร็จ', 'error');
       }
     } else {
@@ -1542,31 +1885,23 @@
         const idx = state.transactions.findIndex((t) => t.id === state.editingId);
         if (idx >= 0) state.transactions[idx] = txPayload;
         showToast('แก้ไขรายการเรียบร้อยแล้ว', 'success');
-      } else if (state.formType === 'income') {
-        const existingIdx = state.transactions.findIndex((t) => t.type === 'income' && t.date === date);
+      } else if (!isPalm && isInc) {
+        const existingIdx = state.transactions.findIndex((t) => (t.business || 'carcare') === 'carcare' && t.type === 'income' && t.date === date);
         if (existingIdx >= 0) {
           const old = state.transactions[existingIdx];
           const newAmt = mergeMode === 'accumulate' ? round2((Number(old.amount) || 0) + cleanAmt) : cleanAmt;
-          const newRemark = mergeMode === 'accumulate' && old.remark && remark
-            ? `${old.remark} / ${remark}`
-            : (remark || (mergeMode === 'accumulate' ? old.remark : ''));
           state.transactions[existingIdx] = {
-            ...old,
-            category,
-            amount: newAmt,
-            incomeCEO: round2(newAmt * 0.6),
-            incomeManager: round2(newAmt * 0.3),
-            incomeTeam: round2(newAmt * 0.1),
-            remark: newRemark
+            ...old, category, amount: newAmt,
+            incomeCEO: round2(newAmt * 0.6), incomeManager: round2(newAmt * 0.3), incomeTeam: round2(newAmt * 0.1),
+            remark: mergeMode === 'accumulate' && old.remark && remark ? `${old.remark} / ${remark}` : (remark || old.remark)
           };
-          showToast(mergeMode === 'accumulate' ? 'บวกเพิ่มยอดรายรับของวันนั้นเรียบร้อย' : 'อัปเดตยอดรายรับของวันนั้นเรียบร้อย', 'success');
         } else {
           state.transactions.unshift(txPayload);
-          showToast('บันทึกรายรับเรียบร้อยแล้ว', 'success');
         }
+        showToast('บันทึกรายรับเรียบร้อยแล้ว', 'success');
       } else {
         state.transactions.unshift(txPayload);
-        showToast('บันทึกรายจ่ายเรียบร้อยแล้ว', 'success');
+        showToast(`บันทึกลง ${sheetLabel} เรียบร้อยแล้ว`, 'success');
       }
       saveLocalTransactions(state.transactions);
       resetTxForm();
@@ -1579,8 +1914,10 @@
     const tx = state.transactions.find((t) => t.id === id);
     if (!tx) return;
 
+    const biz = tx.business === 'palm' ? 'palm' : 'carcare';
     state.editingId = tx.id;
     $('txId').value = tx.id;
+    setFormBusiness(biz);
     setFormType(tx.type);
 
     $('txDate').value = tx.date || todayIso();
@@ -1588,12 +1925,23 @@
     $('txDetails').value = tx.type === 'expense' ? (tx.details || '') : '';
     $('txRemark').value = tx.remark || '';
 
-    selectCategoryValue(tx.category);
+    if (biz === 'palm' && tx.type === 'income') {
+      $('txPalmWeight').value = tx.weightKg || '';
+      $('txPalmPriceKg').value = tx.pricePerKg || '';
+      $('txPalmBillNo').value = tx.billNo || '';
+      $('txPalmLarn').value = tx.larn || tx.category || 'บ่าว-ฝน ลานเท';
+    } else {
+      selectCategoryValue(tx.category);
+    }
 
     $('typeIncomeBtn').disabled = tx.type !== 'income';
     $('typeExpenseBtn').disabled = tx.type !== 'expense';
+    document.querySelectorAll('#formBizSwitch .form-biz-btn').forEach((b) => { b.disabled = b.dataset.formBiz !== biz; });
 
-    $('formHeading').textContent = tx.type === 'income' ? 'แก้ไขรายรับ (IN_Car)' : 'แก้ไขรายจ่าย (EX_Car)';
+    const label = biz === 'palm'
+      ? (tx.type === 'income' ? 'แก้ไขรายรับปาล์ม (IN_Palm)' : 'แก้ไขรายจ่ายปาล์ม (EX_Palm)')
+      : (tx.type === 'income' ? 'แก้ไขรายรับคาร์แคร์ (IN_Car)' : 'แก้ไขรายจ่ายคาร์แคร์ (EX_Car)');
+    $('formHeading').textContent = label;
     $('cancelEditBtn').classList.remove('hidden');
     updateIncomeSplitPreview();
     checkExistingIncomeForSelectedDate();
@@ -1608,8 +1956,10 @@
     $('txId').value = '';
     $('txForm').reset();
     $('txDate').value = todayIso();
+    $('txPalmLarn').value = 'บ่าว-ฝน ลานเท';
     $('typeIncomeBtn').disabled = false;
     $('typeExpenseBtn').disabled = false;
+    document.querySelectorAll('#formBizSwitch .form-biz-btn').forEach((b) => { b.disabled = false; });
     $('customCategoryWrap').classList.add('hidden');
     $('formHeading').textContent = 'บันทึกรายการใหม่';
     $('cancelEditBtn').classList.add('hidden');
@@ -1641,8 +1991,8 @@
     if (isSheetsMode()) {
       setLoading(true, 'กำลังลบรายการ...');
       try {
-        const res = await apiCall({ action: 'delete', token: state.session.token, id: tx.id, type: tx.type });
-        applyDeleteLocal(tx.id, tx.type, res.rowNumber || tx.rowNumber);
+        const res = await apiCall({ action: 'delete', token: state.session.token, id: tx.id, type: tx.type, business: tx.business || 'carcare' });
+        applyDeleteLocal(tx.id, tx.type, res.rowNumber || tx.rowNumber, res.business || tx.business || 'carcare');
         if (state.editingId === tx.id) resetTxForm();
         state.pendingDelete = null;
         renderAll();
@@ -1682,9 +2032,14 @@
     return { start: '', end: '', label: 'ทั้งหมด' };
   }
 
+  function getBusinessTransactions() {
+    if (state.activeBusiness === 'all') return state.transactions;
+    return state.transactions.filter((tx) => (tx.business || 'carcare') === state.activeBusiness);
+  }
+
   function getPeriodTransactions() {
     const { start, end } = getPeriodRange();
-    return state.transactions.filter((tx) => {
+    return getBusinessTransactions().filter((tx) => {
       const d = String(tx.date || '').slice(0, 10);
       if (start && d < start) return false;
       if (end && d > end) return false;
@@ -1722,62 +2077,162 @@
   }
 
   function renderKpisAndSplit(list) {
-    let income = 0, expense = 0, incomeCount = 0, expenseCount = 0;
-    let totalCeo = 0, totalMgr = 0, totalTeam = 0;
-    const activeIncomeDays = new Set();
+    const biz = state.activeBusiness;
+    let carShop = 0, carCeo = 0, carMgr = 0, carTeam = 0, carExp = 0, carIncDays = new Set(), carExpCount = 0;
+    let palmInc = 0, palmExp = 0, palmKg = 0, palmBillCount = 0, palmExpCount = 0;
 
     for (const tx of list) {
       const amt = Number(tx.amount) || 0;
-      if (tx.type === 'income') {
-        income += amt;
-        incomeCount++;
-        if (tx.date) activeIncomeDays.add(tx.date.slice(0, 10));
-        totalCeo += tx.incomeCEO != null ? Number(tx.incomeCEO) : round2(amt * 0.6);
-        totalMgr += tx.incomeManager != null ? Number(tx.incomeManager) : round2(amt * 0.3);
-        totalTeam += tx.incomeTeam != null ? Number(tx.incomeTeam) : round2(amt * 0.1);
+      const isPalm = (tx.business || 'carcare') === 'palm';
+      if (isPalm) {
+        if (tx.type === 'income') {
+          palmInc += amt;
+          palmKg += Number(tx.weightKg) || 0;
+          palmBillCount++;
+        } else {
+          palmExp += amt;
+          palmExpCount++;
+        }
       } else {
-        expense += amt;
-        expenseCount++;
+        if (tx.type === 'income') {
+          carShop += amt;
+          if (tx.date) carIncDays.add(tx.date.slice(0, 10));
+          carCeo += tx.incomeCEO != null ? Number(tx.incomeCEO) : round2(amt * 0.6);
+          carMgr += tx.incomeManager != null ? Number(tx.incomeManager) : round2(amt * 0.3);
+          carTeam += tx.incomeTeam != null ? Number(tx.incomeTeam) : round2(amt * 0.1);
+        } else {
+          carExp += amt;
+          carExpCount++;
+        }
       }
     }
 
-    // รายได้จริงของเจ้าของร้าน = ส่วนแบ่ง CEO (60%) หักค่าใช้จ่ายทั้งหมด (EX_Car)
-    const ownerNet = round2(totalCeo - expense);
-    const ownerPct = totalCeo > 0 ? ((ownerNet / totalCeo) * 100) : (expense > 0 ? -100 : 0);
-    const dayCount = Math.max(activeIncomeDays.size, 1);
     const periodLabel = getPeriodRange().label;
-
-    // Hero Card: รายได้จริงของคุณ (60% ก่อนหัก / หลังหัก)
+    const heroCard = $('ownerHeroCard');
     const heroNetEl = $('ownerNetAfter');
+    const splitSection = $('splitStripSection');
+    if (heroCard) {
+      heroCard.classList.remove('theme-palm', 'theme-all');
+      if (biz === 'palm') heroCard.classList.add('theme-palm');
+      if (biz === 'all') heroCard.classList.add('theme-all');
+    }
+    if (splitSection) splitSection.classList.toggle('hidden', biz === 'palm');
+    if ($('ownerNetPeriodBadge')) $('ownerNetPeriodBadge').textContent = periodLabel;
+
+    let ownerBefore = 0, ownerExp = 0, ownerNet = 0;
+    if (biz === 'palm') {
+      ownerBefore = round2(palmInc);
+      ownerExp = round2(palmExp);
+      ownerNet = round2(palmInc - palmExp);
+      const avgPrice = palmKg > 0 ? round2(palmInc / palmKg) : 0;
+
+      $('ownerHeroEyebrow').textContent = 'กำไรสุทธิสวนปาล์มน้ำมัน (รายรับ 100% หักค่าใช้จ่าย)';
+      $('ownerBeforeLabel').textContent = 'รายรับขายปาล์ม';
+      $('ownerExpLabel').textContent = 'หัก ค่าใช้จ่าย (EX_Palm)';
+      $('ownerThirdLabel').textContent = 'น้ำหนักรวม / เฉลี่ย';
+      $('ownerBeforeExp').textContent = formatCurrency(ownerBefore);
+      $('ownerTotalExp').textContent = '-' + formatCurrency(ownerExp);
+      $('ownerNetPct').textContent = `${round2(palmKg).toLocaleString('th-TH')} กก. (฿${avgPrice.toFixed(2)})`;
+
+      $('kpi1Label').textContent = 'รายรับขายปาล์ม';
+      $('kpi1Badge').textContent = 'IN_Palm';
+      $('kpiIncome').textContent = formatCurrency(palmInc);
+      $('kpiIncomeCount').textContent = `${palmBillCount.toLocaleString('th-TH')} บิล / เที่ยว`;
+
+      $('kpi2Label').textContent = 'น้ำหนักปาล์มรวม';
+      $('kpi2Badge').textContent = 'กก.';
+      $('kpiCeoGross').textContent = `${round2(palmKg).toLocaleString('th-TH')} กก.`;
+      $('kpiDailyAvg').textContent = `ราคาเฉลี่ย ฿${avgPrice.toFixed(2)} / กก.`;
+
+      $('kpi3Label').textContent = 'ค่าใช้จ่ายสวนปาล์ม';
+      $('kpi3Badge').textContent = 'EX_Palm';
+      $('kpiExpense').textContent = formatCurrency(palmExp);
+      $('kpiExpenseCount').textContent = `${palmExpCount.toLocaleString('th-TH')} รายการ`;
+
+      $('kpi4Label').textContent = 'กำไรสุทธิสวนปาล์ม';
+      $('kpiNetSub').innerHTML = `รายรับหักรายจ่าย • <span id="kpiTotalCount">${list.length}</span> รายการ`;
+    } else if (biz === 'all') {
+      ownerBefore = round2(carCeo + palmInc);
+      ownerExp = round2(carExp + palmExp);
+      ownerNet = round2(ownerBefore - ownerExp);
+      const carNet = round2(carCeo - carExp);
+      const palmNet = round2(palmInc - palmExp);
+
+      $('ownerHeroEyebrow').textContent = 'รายได้สุทธิรวม 2 ธุรกิจ (คาร์แคร์ 60% + ปาล์ม 100% หักค่าใช้จ่ายทั้งหมด)';
+      $('ownerBeforeLabel').textContent = 'รายได้คุณรวมก่อนหัก';
+      $('ownerExpLabel').textContent = 'หัก ค่าใช้จ่ายรวม 2 ธุรกิจ';
+      $('ownerThirdLabel').textContent = 'คาร์แคร์ / ปาล์ม';
+      $('ownerBeforeExp').textContent = formatCurrency(ownerBefore);
+      $('ownerTotalExp').textContent = '-' + formatCurrency(ownerExp);
+      $('ownerNetPct').textContent = `${ownerBefore > 0 ? ((ownerNet / ownerBefore) * 100).toFixed(1) : '0.0'}%`;
+
+      $('kpi1Label').textContent = 'คาร์แคร์สุทธิ (60%-จ่าย)';
+      $('kpi1Badge').textContent = 'CarCare';
+      $('kpiIncome').textContent = (carNet < 0 ? '-' : '') + formatCurrency(Math.abs(carNet));
+      $('kpiIncomeCount').textContent = `รับ60% ${formatCurrency(carCeo)} / จ่าย ${formatCurrency(carExp)}`;
+
+      $('kpi2Label').textContent = 'ปาล์มสุทธิ (รับ-จ่าย)';
+      $('kpi2Badge').textContent = 'Palm';
+      $('kpiCeoGross').textContent = (palmNet < 0 ? '-' : '') + formatCurrency(Math.abs(palmNet));
+      $('kpiDailyAvg').textContent = `รับ ${formatCurrency(palmInc)} / จ่าย ${formatCurrency(palmExp)}`;
+
+      $('kpi3Label').textContent = 'ค่าใช้จ่ายรวมทั้ง 2 ธุรกิจ';
+      $('kpi3Badge').textContent = 'EX รวม';
+      $('kpiExpense').textContent = formatCurrency(ownerExp);
+      $('kpiExpenseCount').textContent = `${(carExpCount + palmExpCount).toLocaleString('th-TH')} รายการ`;
+
+      $('kpi4Label').textContent = 'รายได้สุทธิรวมของคุณ';
+      $('kpiNetSub').innerHTML = `คาร์แคร์ + ปาล์ม • <span id="kpiTotalCount">${list.length}</span> รายการ`;
+    } else {
+      ownerBefore = round2(carCeo);
+      ownerExp = round2(carExp);
+      ownerNet = round2(carCeo - carExp);
+      const ownerPct = carCeo > 0 ? ((ownerNet / carCeo) * 100) : (carExp > 0 ? -100 : 0);
+      const dayCount = Math.max(carIncDays.size, 1);
+
+      $('ownerHeroEyebrow').textContent = 'รายได้จริงของคุณ (CEO 60% หักค่าใช้จ่ายคาร์แคร์ทั้งหมด)';
+      $('ownerBeforeLabel').textContent = 'ก่อนหัก (CEO 60%)';
+      $('ownerExpLabel').textContent = 'หัก ค่าใช้จ่าย (EX_Car)';
+      $('ownerThirdLabel').textContent = 'คงเหลือสุทธิ (%)';
+      $('ownerBeforeExp').textContent = formatCurrency(carCeo);
+      $('ownerTotalExp').textContent = '-' + formatCurrency(carExp);
+      $('ownerNetPct').textContent = `${ownerPct >= 0 ? '+' : ''}${ownerPct.toFixed(1)}%`;
+
+      $('kpi1Label').textContent = 'รายรับร้าน (100%)';
+      $('kpi1Badge').textContent = 'IN_Car';
+      $('kpiIncome').textContent = formatCurrency(carShop);
+      $('kpiIncomeCount').textContent = `${carIncDays.size.toLocaleString('th-TH')} วัน`;
+
+      $('kpi2Label').textContent = 'ส่วนแบ่งคุณ 60% (ก่อนหัก)';
+      $('kpi2Badge').textContent = 'CEO';
+      $('kpiCeoGross').textContent = formatCurrency(carCeo);
+      $('kpiDailyAvg').textContent = `เฉลี่ยรับร้าน ${formatCurrency(carShop / dayCount)}/วัน`;
+
+      $('kpi3Label').textContent = 'ค่าใช้จ่ายรวม';
+      $('kpi3Badge').textContent = 'EX_Car';
+      $('kpiExpense').textContent = formatCurrency(carExp);
+      $('kpiExpenseCount').textContent = `${carExpCount.toLocaleString('th-TH')} รายการ`;
+
+      $('kpi4Label').textContent = 'สุทธิของคุณ (หลังหัก)';
+      $('kpiNetSub').innerHTML = `60% หักรายจ่าย • <span id="kpiTotalCount">${list.length}</span> รายการ`;
+    }
+
+    const netPct = ownerBefore > 0 ? ((ownerNet / ownerBefore) * 100) : (ownerExp > 0 ? -100 : 0);
     if (heroNetEl) {
       heroNetEl.textContent = (ownerNet < 0 ? '-' : '') + formatCurrency(Math.abs(ownerNet));
       heroNetEl.className = `owner-hero-net ${ownerNet >= 0 ? 'positive' : 'negative'}`;
     }
-    if ($('ownerNetPeriodBadge')) $('ownerNetPeriodBadge').textContent = periodLabel;
-    if ($('ownerBeforeExp')) $('ownerBeforeExp').textContent = formatCurrency(totalCeo);
-    if ($('ownerTotalExp')) $('ownerTotalExp').textContent = '-' + formatCurrency(expense);
-    if ($('ownerNetPct')) $('ownerNetPct').textContent = `${ownerPct >= 0 ? '+' : ''}${ownerPct.toFixed(1)}%`;
-
-    $('kpiIncome').textContent = formatCurrency(income);
-    $('kpiIncomeCount').textContent = `${incomeCount.toLocaleString('th-TH')} วัน`;
-    if ($('kpiCeoGross')) $('kpiCeoGross').textContent = formatCurrency(totalCeo);
-    $('kpiExpense').textContent = formatCurrency(expense);
-    $('kpiExpenseCount').textContent = `${expenseCount.toLocaleString('th-TH')} รายการ`;
-
     const netEl = $('kpiNet');
     netEl.textContent = (ownerNet < 0 ? '-' : '') + formatCurrency(Math.abs(ownerNet));
     netEl.style.color = ownerNet > 0 ? 'var(--income)' : ownerNet < 0 ? 'var(--expense)' : 'var(--text)';
 
     const marginBadge = $('kpiMarginBadge');
-    marginBadge.textContent = `${ownerPct >= 0 ? '+' : ''}${ownerPct.toFixed(1)}%`;
+    marginBadge.textContent = `${netPct >= 0 ? '+' : ''}${netPct.toFixed(1)}%`;
     marginBadge.className = `kpi-badge ${ownerNet > 0 ? 'badge-income' : ownerNet < 0 ? 'badge-expense' : 'badge-neutral'}`;
 
-    if ($('kpiTotalCount')) $('kpiTotalCount').textContent = list.length.toLocaleString('th-TH');
-    $('kpiDailyAvg').textContent = `เฉลี่ยรับร้าน ${formatCurrency(income / dayCount)}/วัน`;
-
-    $('splitCeoVal').textContent = formatCurrency(totalCeo);
-    $('splitMgrVal').textContent = formatCurrency(totalMgr);
-    $('splitTeamVal').textContent = formatCurrency(totalTeam);
+    $('splitCeoVal').textContent = formatCurrency(carCeo);
+    $('splitMgrVal').textContent = formatCurrency(carMgr);
+    $('splitTeamVal').textContent = formatCurrency(carTeam);
   }
 
   function renderAnnualSummary() {
@@ -1785,94 +2240,152 @@
     const tbody = $('annualTableBody');
     if (!yearSelect || !tbody) return;
 
+    const biz = state.activeBusiness;
+    const bizTx = getBusinessTransactions();
+
     const yearsSet = new Set([String(new Date().getFullYear())]);
     for (const tx of state.transactions) {
       const y = String(tx.date || '').slice(0, 4);
       if (/^\d{4}$/.test(y)) yearsSet.add(y);
     }
     const years = Array.from(yearsSet).sort((a, b) => Number(b) - Number(a));
-
-    yearSelect.innerHTML =
-      years.map((y) => `<option value="${y}">ปี ${Number(y) + 543} (${y})</option>`).join('') +
+    yearSelect.innerHTML = years.map((y) => `<option value="${y}">ปี ${Number(y) + 543} (${y})</option>`).join('') +
       '<option value="all_years">สรุปเทียบทุกปี</option>';
-
     if (state.selectedAnnualYear !== 'all_years' && !years.includes(state.selectedAnnualYear)) {
       state.selectedAnnualYear = years[0];
     }
     yearSelect.value = state.selectedAnnualYear;
 
+    if (biz === 'palm') {
+      $('annualHeading').textContent = 'สรุปยอดสวนปาล์มทั้งปี (น้ำหนัก • รายรับ • ค่าใช้จ่าย • กำไรสุทธิ)';
+      $('annKpi1Label').textContent = 'น้ำหนักปาล์มรวมทั้งปี';
+      $('annKpi2Label').textContent = 'รายรับปาล์มทั้งปี';
+      $('annKpi3Label').textContent = 'ค่าใช้จ่ายสวนปาล์ม';
+      $('annKpi4Label').textContent = 'กำไรสุทธิสวนปาล์ม';
+      $('annCol2Head').textContent = 'น้ำหนัก (กก.)';
+      $('annCol3Head').textContent = 'รายรับปาล์ม';
+      $('annCol4Head').textContent = 'ค่าใช้จ่าย';
+      $('annCol5Head').textContent = 'กำไรสุทธิ';
+    } else if (biz === 'all') {
+      $('annualHeading').textContent = 'สรุปยอดรวม 2 ธุรกิจทั้งปี (คาร์แคร์ 60% + ปาล์ม 100% หักค่าใช้จ่าย)';
+      $('annKpi1Label').textContent = 'คาร์แคร์สุทธิ (60%-จ่าย)';
+      $('annKpi2Label').textContent = 'ปาล์มสุทธิ (รับ-จ่าย)';
+      $('annKpi3Label').textContent = 'ค่าใช้จ่ายรวม 2 ธุรกิจ';
+      $('annKpi4Label').textContent = 'รายได้สุทธิรวมของคุณ';
+      $('annCol2Head').textContent = 'คาร์แคร์ 60%';
+      $('annCol3Head').textContent = 'รายรับปาล์ม';
+      $('annCol4Head').textContent = 'รายจ่ายรวม';
+      $('annCol5Head').textContent = 'สุทธิรวมของคุณ';
+    } else {
+      $('annualHeading').textContent = 'สรุปยอดคาร์แคร์ทั้งปี (รายได้ 60% ก่อนหัก - หลังหักค่าใช้จ่าย)';
+      $('annKpi1Label').textContent = 'รายรับร้านรวม (100%)';
+      $('annKpi2Label').textContent = 'ของคุณ 60% (ก่อนหัก)';
+      $('annKpi3Label').textContent = 'ค่าใช้จ่ายรวม (EX_Car)';
+      $('annKpi4Label').textContent = 'สุทธิของคุณ (หลังหัก)';
+      $('annCol2Head').textContent = 'รายรับร้าน (100%)';
+      $('annCol3Head').textContent = '60% ก่อนหัก';
+      $('annCol4Head').textContent = 'ค่าใช้จ่าย';
+      $('annCol5Head').textContent = 'สุทธิ 60% หลังหัก';
+    }
+
     const mNames = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-    let totShop = 0, totCeo = 0, totExp = 0;
-    const rowsHtml = [];
+    const buckets = [];
+
+    function aggregateList(sub) {
+      let cShop = 0, cCeo = 0, cExp = 0, pKg = 0, pInc = 0, pExp = 0;
+      for (const tx of sub) {
+        const amt = Number(tx.amount) || 0;
+        if ((tx.business || 'carcare') === 'palm') {
+          if (tx.type === 'income') { pInc += amt; pKg += Number(tx.weightKg) || 0; }
+          else pExp += amt;
+        } else {
+          if (tx.type === 'income') { cShop += amt; cCeo += tx.incomeCEO != null ? Number(tx.incomeCEO) : round2(amt * 0.6); }
+          else cExp += amt;
+        }
+      }
+      return { cShop, cCeo, cExp, pKg, pInc, pExp };
+    }
 
     if (state.selectedAnnualYear === 'all_years') {
       $('annPeriodColHead').textContent = 'ปี';
-      $('annualSubtitle').textContent = 'เปรียบเทียบรายได้ 60% ก่อนหัก และหลังหักค่าใช้จ่ายของทุกปี';
+      $('annualSubtitle').textContent = 'เปรียบเทียบสรุปยอดทุกปี';
       for (const y of years) {
-        let shop = 0, ceo = 0, exp = 0;
-        for (const tx of state.transactions) {
-          if (String(tx.date || '').slice(0, 4) !== y) continue;
-          const amt = Number(tx.amount) || 0;
-          if (tx.type === 'income') {
-            shop += amt;
-            ceo += tx.incomeCEO != null ? Number(tx.incomeCEO) : round2(amt * 0.6);
-          } else {
-            exp += amt;
-          }
-        }
-        const net = round2(ceo - exp);
-        totShop += shop; totCeo += ceo; totExp += exp;
-        rowsHtml.push(`
-          <tr>
-            <td><strong>ปี ${Number(y) + 543}</strong> (${y})</td>
-            <td class="text-right">${formatCurrency(shop)}</td>
-            <td class="text-right" style="color:#1d4ed8;font-weight:600">${formatCurrency(ceo)}</td>
-            <td class="text-right amount-expense">${exp > 0 ? '-' : ''}${formatCurrency(exp)}</td>
-            <td class="text-right amount-cell ${net >= 0 ? 'amount-income' : 'amount-expense'}">${net < 0 ? '-' : ''}${formatCurrency(Math.abs(net))}</td>
-          </tr>
-        `);
+        const agg = aggregateList(bizTx.filter((t) => String(t.date || '').slice(0, 4) === y));
+        buckets.push({ label: `<strong>ปี ${Number(y) + 543}</strong> (${y})`, ...agg });
       }
     } else {
       const targetYear = state.selectedAnnualYear;
       $('annPeriodColHead').textContent = 'เดือน';
-      $('annualSubtitle').textContent = `สรุปรายเดือนของปี ${Number(targetYear) + 543} (${targetYear}) — รายได้ 60% หักค่าใช้จ่าย`;
-
-      const months = Array.from({ length: 12 }, () => ({ shop: 0, ceo: 0, exp: 0 }));
-      for (const tx of state.transactions) {
-        const d = String(tx.date || '');
-        if (d.slice(0, 4) !== targetYear) continue;
-        const mIdx = parseInt(d.slice(5, 7), 10) - 1;
-        if (mIdx < 0 || mIdx > 11) continue;
-        const amt = Number(tx.amount) || 0;
-        if (tx.type === 'income') {
-          months[mIdx].shop += amt;
-          months[mIdx].ceo += tx.incomeCEO != null ? Number(tx.incomeCEO) : round2(amt * 0.6);
-        } else {
-          months[mIdx].exp += amt;
-        }
-      }
-
+      $('annualSubtitle').textContent = `สรุปรายเดือนของปี ${Number(targetYear) + 543} (${targetYear})`;
       for (let i = 0; i < 12; i++) {
-        const m = months[i];
-        if (m.shop === 0 && m.exp === 0) continue;
-        const net = round2(m.ceo - m.exp);
-        totShop += m.shop; totCeo += m.ceo; totExp += m.exp;
-        rowsHtml.push(`
-          <tr>
-            <td><strong>${mNames[i]} ${Number(targetYear) + 543}</strong></td>
-            <td class="text-right">${formatCurrency(m.shop)}</td>
-            <td class="text-right" style="color:#1d4ed8;font-weight:600">${formatCurrency(m.ceo)}</td>
-            <td class="text-right amount-expense">${m.exp > 0 ? '-' : ''}${formatCurrency(m.exp)}</td>
-            <td class="text-right amount-cell ${net >= 0 ? 'amount-income' : 'amount-expense'}">${net < 0 ? '-' : ''}${formatCurrency(Math.abs(net))}</td>
-          </tr>
-        `);
+        const mm = String(i + 1).padStart(2, '0');
+        const sub = bizTx.filter((t) => String(t.date || '').startsWith(`${targetYear}-${mm}`));
+        if (sub.length === 0) continue;
+        buckets.push({ label: `<strong>${mNames[i]} ${Number(targetYear) + 543}</strong>`, ...aggregateList(sub) });
       }
     }
 
-    const totNet = round2(totCeo - totExp);
-    $('annShopIncome').textContent = formatCurrency(totShop);
-    $('annCeoBefore').textContent = formatCurrency(totCeo);
-    $('annExpense').textContent = '-' + formatCurrency(totExp);
+    let sumCShop = 0, sumCCeo = 0, sumCExp = 0, sumPKg = 0, sumPInc = 0, sumPExp = 0;
+    const rowsHtml = [];
+    for (const b of buckets) {
+      sumCShop += b.cShop; sumCCeo += b.cCeo; sumCExp += b.cExp;
+      sumPKg += b.pKg; sumPInc += b.pInc; sumPExp += b.pExp;
+      let col2, col3, col4, net;
+      if (biz === 'palm') {
+        col2 = `${round2(b.pKg).toLocaleString('th-TH')} กก.`;
+        col3 = formatCurrency(b.pInc);
+        col4 = `${b.pExp > 0 ? '-' : ''}${formatCurrency(b.pExp)}`;
+        net = round2(b.pInc - b.pExp);
+      } else if (biz === 'all') {
+        col2 = formatCurrency(b.cCeo);
+        col3 = formatCurrency(b.pInc);
+        const totE = round2(b.cExp + b.pExp);
+        col4 = `${totE > 0 ? '-' : ''}${formatCurrency(totE)}`;
+        net = round2((b.cCeo + b.pInc) - totE);
+      } else {
+        col2 = formatCurrency(b.cShop);
+        col3 = formatCurrency(b.cCeo);
+        col4 = `${b.cExp > 0 ? '-' : ''}${formatCurrency(b.cExp)}`;
+        net = round2(b.cCeo - b.cExp);
+      }
+      rowsHtml.push(`
+        <tr>
+          <td>${b.label}</td>
+          <td class="text-right">${col2}</td>
+          <td class="text-right" style="color:#1d4ed8;font-weight:600">${col3}</td>
+          <td class="text-right amount-expense">${col4}</td>
+          <td class="text-right amount-cell ${net >= 0 ? 'amount-income' : 'amount-expense'}">${net < 0 ? '-' : ''}${formatCurrency(Math.abs(net))}</td>
+        </tr>
+      `);
+    }
+
+    let kpi1, kpi2, kpi3, totNet, totCol2, totCol3, totCol4;
+    if (biz === 'palm') {
+      kpi1 = `${round2(sumPKg).toLocaleString('th-TH')} กก.`;
+      kpi2 = formatCurrency(sumPInc);
+      kpi3 = '-' + formatCurrency(sumPExp);
+      totNet = round2(sumPInc - sumPExp);
+      totCol2 = kpi1; totCol3 = kpi2; totCol4 = `${sumPExp > 0 ? '-' : ''}${formatCurrency(sumPExp)}`;
+    } else if (biz === 'all') {
+      const cNet = round2(sumCCeo - sumCExp);
+      const pNet = round2(sumPInc - sumPExp);
+      const allExp = round2(sumCExp + sumPExp);
+      kpi1 = (cNet < 0 ? '-' : '') + formatCurrency(Math.abs(cNet));
+      kpi2 = (pNet < 0 ? '-' : '') + formatCurrency(Math.abs(pNet));
+      kpi3 = '-' + formatCurrency(allExp);
+      totNet = round2(cNet + pNet);
+      totCol2 = formatCurrency(sumCCeo); totCol3 = formatCurrency(sumPInc); totCol4 = `${allExp > 0 ? '-' : ''}${formatCurrency(allExp)}`;
+    } else {
+      kpi1 = formatCurrency(sumCShop);
+      kpi2 = formatCurrency(sumCCeo);
+      kpi3 = '-' + formatCurrency(sumCExp);
+      totNet = round2(sumCCeo - sumCExp);
+      totCol2 = kpi1; totCol3 = kpi2; totCol4 = `${sumCExp > 0 ? '-' : ''}${formatCurrency(sumCExp)}`;
+    }
+
+    $('annShopIncome').textContent = kpi1;
+    $('annCeoBefore').textContent = kpi2;
+    $('annExpense').textContent = kpi3;
     const annAfterEl = $('annCeoAfter');
     annAfterEl.textContent = (totNet < 0 ? '-' : '') + formatCurrency(Math.abs(totNet));
     annAfterEl.style.color = totNet >= 0 ? 'var(--income)' : 'var(--expense)';
@@ -1885,9 +2398,9 @@
     rowsHtml.push(`
       <tr class="annual-total-row">
         <td>รวมทั้งหมด</td>
-        <td class="text-right">${formatCurrency(totShop)}</td>
-        <td class="text-right" style="color:#1d4ed8">${formatCurrency(totCeo)}</td>
-        <td class="text-right amount-expense">${totExp > 0 ? '-' : ''}${formatCurrency(totExp)}</td>
+        <td class="text-right">${totCol2}</td>
+        <td class="text-right" style="color:#1d4ed8">${totCol3}</td>
+        <td class="text-right amount-expense">${totCol4}</td>
         <td class="text-right ${totNet >= 0 ? 'amount-income' : 'amount-expense'}">${totNet < 0 ? '-' : ''}${formatCurrency(Math.abs(totNet))}</td>
       </tr>
     `);
@@ -1920,16 +2433,30 @@
 
     tbody.innerHTML = list.map((tx) => {
       const isInc = tx.type === 'income';
-      const ceo = tx.incomeCEO != null ? tx.incomeCEO : round2((Number(tx.amount) || 0) * 0.6);
-      const mgr = tx.incomeManager != null ? tx.incomeManager : round2((Number(tx.amount) || 0) * 0.3);
-      const team = tx.incomeTeam != null ? tx.incomeTeam : round2((Number(tx.amount) || 0) * 0.1);
-      const detailHtml = isInc
-        ? `<div class="split-inline"><span class="split-chip">CEO: ${formatCurrency(ceo)}</span><span class="split-chip">Mgr: ${formatCurrency(mgr)}</span><span class="split-chip">Team: ${formatCurrency(team)}</span></div>`
-        : `<div class="tx-desc-main">${escapeHtml(tx.details || '-')}</div>`;
+      const isPalm = (tx.business || 'carcare') === 'palm';
+      const pillLabel = isPalm
+        ? (isInc ? '🌴 IN_Palm • รายรับ' : '🌴 EX_Palm • รายจ่าย')
+        : (isInc ? '🚗 IN_Car • รายรับ' : '🚗 EX_Car • รายจ่าย');
+
+      let detailHtml;
+      if (isPalm && isInc) {
+        detailHtml = `<div class="split-inline">
+          ${tx.billNo ? `<span class="split-chip">บิล #${escapeHtml(tx.billNo)}</span>` : ''}
+          <span class="split-chip">${Number(tx.weightKg || 0).toLocaleString('th-TH')} กก.</span>
+          <span class="split-chip">฿${Number(tx.pricePerKg || 0).toFixed(2)}/กก.</span>
+        </div>`;
+      } else if (!isPalm && isInc) {
+        const ceo = tx.incomeCEO != null ? tx.incomeCEO : round2((Number(tx.amount) || 0) * 0.6);
+        const mgr = tx.incomeManager != null ? tx.incomeManager : round2((Number(tx.amount) || 0) * 0.3);
+        const team = tx.incomeTeam != null ? tx.incomeTeam : round2((Number(tx.amount) || 0) * 0.1);
+        detailHtml = `<div class="split-inline"><span class="split-chip">CEO: ${formatCurrency(ceo)}</span><span class="split-chip">Mgr: ${formatCurrency(mgr)}</span><span class="split-chip">Team: ${formatCurrency(team)}</span></div>`;
+      } else {
+        detailHtml = `<div class="tx-desc-main">${escapeHtml(tx.details || '-')}</div>`;
+      }
       return `
         <tr>
           <td style="white-space:nowrap">${escapeHtml(formatThaiDate(tx.date))}</td>
-          <td><span class="pill-type ${isInc ? 'pill-income' : 'pill-expense'}">${isInc ? 'IN_Car • รายรับ' : 'EX_Car • รายจ่าย'}</span></td>
+          <td><span class="pill-type ${isInc ? 'pill-income' : 'pill-expense'}">${pillLabel}</span></td>
           <td style="white-space:nowrap">${escapeHtml(tx.category || '-')}</td>
           <td>${detailHtml}</td>
           <td><span class="tx-desc-note">${escapeHtml(tx.remark || '-')}</span></td>
@@ -1946,17 +2473,28 @@
 
     mobileList.innerHTML = list.map((tx) => {
       const isInc = tx.type === 'income';
-      const ceo = tx.incomeCEO != null ? tx.incomeCEO : round2((Number(tx.amount) || 0) * 0.6);
-      const mgr = tx.incomeManager != null ? tx.incomeManager : round2((Number(tx.amount) || 0) * 0.3);
-      const team = tx.incomeTeam != null ? tx.incomeTeam : round2((Number(tx.amount) || 0) * 0.1);
-      const bodyHtml = isInc
-        ? `<div class="split-inline"><span class="split-chip">CEO: ${formatCurrency(ceo)}</span><span class="split-chip">Mgr: ${formatCurrency(mgr)}</span><span class="split-chip">Team: ${formatCurrency(team)}</span></div>`
-        : `<div class="tx-desc-main">${escapeHtml(tx.details || '-')}</div>`;
+      const isPalm = (tx.business || 'carcare') === 'palm';
+      const pillLabel = isPalm ? (isInc ? '🌴 รายรับปาล์ม' : '🌴 รายจ่ายปาล์ม') : (isInc ? '🚗 รายรับ' : '🚗 รายจ่าย');
+      let bodyHtml;
+      if (isPalm && isInc) {
+        bodyHtml = `<div class="split-inline">
+          ${tx.billNo ? `<span class="split-chip">บิล #${escapeHtml(tx.billNo)}</span>` : ''}
+          <span class="split-chip">${Number(tx.weightKg || 0).toLocaleString('th-TH')} กก.</span>
+          <span class="split-chip">฿${Number(tx.pricePerKg || 0).toFixed(2)}/กก.</span>
+        </div>`;
+      } else if (!isPalm && isInc) {
+        const ceo = tx.incomeCEO != null ? tx.incomeCEO : round2((Number(tx.amount) || 0) * 0.6);
+        const mgr = tx.incomeManager != null ? tx.incomeManager : round2((Number(tx.amount) || 0) * 0.3);
+        const team = tx.incomeTeam != null ? tx.incomeTeam : round2((Number(tx.amount) || 0) * 0.1);
+        bodyHtml = `<div class="split-inline"><span class="split-chip">CEO: ${formatCurrency(ceo)}</span><span class="split-chip">Mgr: ${formatCurrency(mgr)}</span><span class="split-chip">Team: ${formatCurrency(team)}</span></div>`;
+      } else {
+        bodyHtml = `<div class="tx-desc-main">${escapeHtml(tx.details || '-')}</div>`;
+      }
       return `
         <article class="m-tx-card ${isInc ? 'is-income' : 'is-expense'}">
           <div class="m-tx-top">
             <div class="m-tx-meta">
-              <span class="pill-type ${isInc ? 'pill-income' : 'pill-expense'}">${isInc ? 'รายรับ' : 'รายจ่าย'}</span>
+              <span class="pill-type ${isInc ? 'pill-income' : 'pill-expense'}">${pillLabel}</span>
               <span class="m-tx-cat">${escapeHtml(tx.category || '-')}</span>
               <span class="m-tx-date">${escapeHtml(formatThaiDate(tx.date))}</span>
             </div>
@@ -2084,14 +2622,30 @@
   function setFormType(type) {
     state.formType = type === 'expense' ? 'expense' : 'income';
     const isInc = state.formType === 'income';
+    const isPalm = state.formBusiness === 'palm';
+
     $('typeIncomeBtn').className = `type-btn ${isInc ? 'active-income' : ''}`;
     $('typeExpenseBtn').className = `type-btn ${!isInc ? 'active-expense' : ''}`;
+    $('typeIncomeBtn').textContent = isPalm ? '+ รายรับ (IN_Palm)' : '+ รายรับ (IN_Car)';
+    $('typeExpenseBtn').textContent = isPalm ? '- รายจ่าย (EX_Palm)' : '- รายจ่าย (EX_Car)';
 
-    $('txAmountLabel').textContent = isInc ? 'ยอดรายรับรวม (Total Income)' : 'ราคา / จำนวนเงิน (Price)';
-    $('txAmount').min = isInc ? '0' : '0.01';
-    $('incomeSplitPreview').classList.toggle('hidden', !isInc);
+    $('txAmountLabel').textContent = isPalm
+      ? (isInc ? 'จำนวนเงินสุทธิบนใบชั่ง (บาท)' : 'จำนวนเงินรายจ่ายปาล์ม (บาท)')
+      : (isInc ? 'ยอดรายรับรวม (Total Income)' : 'ราคา / จำนวนเงิน (Price)');
+    $('txAmount').min = (!isPalm && isInc) ? '0' : '0.01';
+
+    $('palmIncomeFields').classList.toggle('hidden', !(isPalm && isInc));
+    $('incomeSplitPreview').classList.toggle('hidden', !(!isPalm && isInc));
     $('detailsGroup').classList.toggle('hidden', isInc);
     $('txDetails').required = !isInc;
+    $('txDetails').placeholder = isPalm
+      ? 'เช่น จ้างตัดปาล์มรอบ ธ.ค. / ซื้อปุ๋ยสูตร 15-15-15'
+      : 'เช่น น้ำยาสลายคราบ 30 ลิตร / ค่าไฟฟ้า / ค่าแรง';
+
+    // Hide generic category chips when Palm Income is active (uses Larn field instead)
+    const catWrap = $('categoryChips') ? $('categoryChips').closest('.form-group') : null;
+    if (catWrap) catWrap.classList.toggle('hidden', isPalm && isInc);
+    $('txCategory').required = !(isPalm && isInc);
 
     populateCategorySelectAndChips(state.formType);
     updateIncomeSplitPreview();
@@ -2100,10 +2654,12 @@
   }
 
   function populateCategorySelectAndChips(type, preferredValue) {
-    const baseList = (window.APP_CONFIG && window.APP_CONFIG.CATEGORIES[type]) || [];
+    const isPalm = state.formBusiness === 'palm';
+    const cfgKey = isPalm ? (type === 'income' ? 'palmIncome' : 'palmExpense') : type;
+    const baseList = (window.APP_CONFIG && window.APP_CONFIG.CATEGORIES[cfgKey]) || [];
     const seen = new Set(baseList);
     const dynamic = state.transactions
-      .filter((t) => t.type === type && t.category && !seen.has(t.category))
+      .filter((t) => (t.business || 'carcare') === state.formBusiness && t.type === type && t.category && !seen.has(t.category))
       .map((t) => t.category);
     const fullList = baseList.concat(Array.from(new Set(dynamic)));
 
@@ -2157,9 +2713,9 @@
 
   function checkExistingIncomeForSelectedDate() {
     const box = $('existingIncomeNotice');
-    if (state.formType !== 'income' || state.editingId) { box.classList.add('hidden'); return; }
+    if (state.formBusiness === 'palm' || state.formType !== 'income' || state.editingId) { box.classList.add('hidden'); return; }
     const chosenDate = $('txDate').value;
-    const existing = state.transactions.find((t) => t.type === 'income' && t.date === chosenDate);
+    const existing = state.transactions.find((t) => (t.business || 'carcare') === 'carcare' && t.type === 'income' && t.date === chosenDate);
     if (!existing) { box.classList.add('hidden'); return; }
     $('existingIncomeText').textContent = `วันที่ ${formatThaiDate(chosenDate)} มียอดใน IN_Car อยู่แล้ว ${formatCurrency(existing.amount)}`;
     box.classList.remove('hidden');
@@ -2168,10 +2724,12 @@
   function updateSubmitBtnLabel() {
     const btn = $('txSubmitBtn');
     const isInc = state.formType === 'income';
+    const sheetName = state.formBusiness === 'palm'
+      ? (isInc ? 'IN_Palm' : 'EX_Palm')
+      : (isInc ? 'IN_Car' : 'EX_Car');
     btn.className = `btn btn-full btn-lg ${isInc ? 'btn-income' : 'btn-expense'}`;
     if (state.editingId) btn.textContent = 'บันทึกการแก้ไข';
-    else if (isSheetsMode()) btn.textContent = isInc ? 'บันทึกรายรับลง IN_Car' : 'บันทึกรายจ่ายลง EX_Car';
-    else btn.textContent = isInc ? 'บันทึกรายรับ (IN_Car)' : 'บันทึกรายจ่าย (EX_Car)';
+    else btn.textContent = `บันทึก${isInc ? 'รายรับ' : 'รายจ่าย'}ลง ${sheetName}`;
   }
 
   /* ==================== Export & Demo Tools ==================== */
@@ -2344,6 +2902,63 @@
     $('topbarOcrJumpBtn').addEventListener('click', () => {
       $('ocrSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+
+    // Business Switcher + Entry Form Business Switcher + OCR Mode Toggle
+    $('businessSwitcher').addEventListener('click', (e) => {
+      const btn = e.target.closest('.biz-btn');
+      if (!btn) return;
+      setActiveBusiness(btn.dataset.biz);
+    });
+    $('formBizSwitch').addEventListener('click', (e) => {
+      const btn = e.target.closest('.form-biz-btn');
+      if (!btn || btn.disabled) return;
+      setFormBusiness(btn.dataset.formBiz);
+    });
+    $('ocrModeTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.ocr-mode-btn');
+      if (!btn) return;
+      setOcrMode(btn.dataset.ocrMode);
+    });
+
+    // Palm Weight × Price auto-calc
+    const autoCalcPalmTotal = () => {
+      const kg = parseFloat($('txPalmWeight').value) || 0;
+      const p = parseFloat($('txPalmPriceKg').value) || 0;
+      if (kg > 0 && p > 0) $('txAmount').value = Math.round(kg * p);
+    };
+    $('txPalmWeight').addEventListener('input', autoCalcPalmTotal);
+    $('txPalmPriceKg').addEventListener('input', autoCalcPalmTotal);
+
+    // Palm OCR Events
+    $('ocrPalmGalleryInput').addEventListener('change', (e) => handlePalmImagesSelected(e.target.files));
+    $('ocrPalmCameraInput').addEventListener('change', (e) => handlePalmImagesSelected(e.target.files));
+    $('runPalmOcrBtn').addEventListener('click', runPalmOcrAnalysis);
+    $('clearPalmOcrBtn').addEventListener('click', clearPalmOcrWorkspace);
+    $('ocrPalmCutFee').addEventListener('input', updatePalmOcrTotalsOnly);
+    $('ocrPalmAddBillBtn').addEventListener('click', () => {
+      state.ocrPalmBills.push({ date: todayIso(), billNo: '', larn: 'บ่าว-ฝน ลานเท', weightKg: 0, pricePerKg: 0, totalAmount: 0, remark: '' });
+      renderPalmOcrResults();
+    });
+    $('ocrPalmBillsList').addEventListener('input', (e) => {
+      const card = e.target.closest('.ocr-item-card');
+      if (!card) return;
+      const idx = parseInt(card.dataset.palmIdx, 10);
+      const field = e.target.dataset.palmField;
+      if (isNaN(idx) || !field || !state.ocrPalmBills[idx]) return;
+      if (field === 'weightKg' || field === 'pricePerKg' || field === 'totalAmount') {
+        state.ocrPalmBills[idx][field] = round2(parseFloat(e.target.value) || 0);
+      } else {
+        state.ocrPalmBills[idx][field] = e.target.value;
+      }
+      updatePalmOcrTotalsOnly();
+    });
+    $('ocrPalmBillsList').addEventListener('click', (e) => {
+      const del = e.target.closest('[data-palm-del]');
+      if (!del) return;
+      const idx = parseInt(del.dataset.palmDel, 10);
+      if (!isNaN(idx)) { state.ocrPalmBills.splice(idx, 1); renderPalmOcrResults(); }
+    });
+    $('ocrPalmBatchSaveBtn').addEventListener('click', savePalmOcrBatch);
 
     // Mobile Bottom Navigation & Quick Action Buttons
     $('mobileBottomNav').addEventListener('click', (e) => {
@@ -2622,6 +3237,8 @@
     $('openExpenseSheetLink').href = cfg.SHEETS.EXPENSE_URL;
     $('modalIncomeSheetLink').href = cfg.SHEETS.INCOME_URL;
     $('modalExpenseSheetLink').href = cfg.SHEETS.EXPENSE_URL;
+    if ($('modalPalmIncomeSheetLink')) $('modalPalmIncomeSheetLink').href = cfg.SHEETS.PALM_INCOME_URL;
+    if ($('modalPalmExpenseSheetLink')) $('modalPalmExpenseSheetLink').href = cfg.SHEETS.PALM_EXPENSE_URL;
 
     state.apiUrl = getEffectiveApiUrl();
     state.bioData = loadBiometricData();
