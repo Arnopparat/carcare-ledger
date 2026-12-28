@@ -261,7 +261,8 @@ input:focus, select:focus {
 .icon-btn-inline:hover { background: var(--surface-muted); color: var(--text); }
 .icon-btn-inline svg { width: 20px; height: 20px; }
 
-.login-options { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.login-options { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.session-policy-note { font-size: 0.78rem; font-weight: 600; color: var(--text-muted); }
 .checkbox-label { display: inline-flex; align-items: center; gap: 8px; font-size: 0.86rem; color: var(--text-secondary); cursor: pointer; }
 .checkbox-label input { width: 18px; height: 18px; min-height: auto; }
 
@@ -851,6 +852,157 @@ input:focus, select:focus {
 }
 
 .custom-date-range input { width: auto; min-height: 38px; padding: 6px 10px; font-size: 14px; }
+
+/* ==================== OWNER HERO NET CARD (CEO 60% - EXPENSE) ==================== */
+.owner-hero-card {
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #065f46 100%);
+  color: #fff;
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.owner-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.owner-hero-eyebrow {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.owner-hero-net {
+  font-size: 2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin-top: 4px;
+}
+
+.owner-hero-net.negative {
+  color: #fda4af;
+}
+
+.owner-hero-net.positive {
+  color: #6ee7b7;
+}
+
+.owner-hero-badge {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.owner-hero-breakdown {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.owner-stat {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.owner-stat span {
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.owner-stat strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.owner-stat-exp strong {
+  color: #fda4af;
+}
+
+/* ==================== ANNUAL SUMMARY CARD ==================== */
+.annual-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.annual-header {
+  flex-wrap: wrap;
+}
+
+.annual-year-select {
+  width: auto !important;
+  min-width: 170px;
+  min-height: 40px !important;
+  padding: 7px 12px !important;
+  font-size: 0.9rem !important;
+  font-weight: 600;
+}
+
+.annual-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.annual-kpi {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.annual-kpi span {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.annual-kpi strong {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.annual-kpi-ceo strong { color: #1d4ed8; }
+.annual-kpi-exp strong { color: var(--expense); }
+.annual-kpi-net {
+  background: var(--income-soft);
+  border-color: var(--income-border);
+}
+.annual-kpi-net strong { color: var(--income); }
+
+.annual-table th,
+.annual-table td {
+  padding: 9px 10px;
+  font-size: 0.84rem;
+  white-space: nowrap;
+}
+
+.annual-table tr.annual-total-row td {
+  background: #f1f5f9;
+  font-weight: 700;
+  border-top: 2px solid #cbd5e1;
+}
 
 /* ==================== KPI GRID ==================== */
 .kpi-grid {
@@ -1593,6 +1745,17 @@ input:focus, select:focus {
   .ocr-item-grid-top .ocr-date-field {
     grid-column: 1 / -1;
   }
+
+  .owner-hero-card { padding: 14px 14px; }
+  .owner-hero-net { font-size: 1.6rem; }
+  .owner-hero-breakdown { gap: 6px; }
+  .owner-stat { padding: 8px 8px; }
+  .owner-stat span { font-size: 0.66rem; }
+  .owner-stat strong { font-size: 0.84rem; }
+
+  .annual-year-select { width: 100% !important; }
+  .annual-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .annual-table th, .annual-table td { padding: 8px 7px; font-size: 0.78rem; }
 
   /* Compact 2x2 KPI cards so all 4 metrics fit cleanly on phone screen */
   .kpi-grid {
