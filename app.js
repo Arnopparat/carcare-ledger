@@ -29,6 +29,19 @@
     customStart: '',
     customEnd: '',
     selectedAnnualYear: String(new Date().getFullYear()),
+    // Dedicated Chart Time & Grouping Controls
+    chartPreset: 'sync',     // 'sync' | 'month' | 'half_year' | 'year' | 'all' | 'custom'
+    chartGroup: 'auto',      // 'auto' | 'day' | 'month' | 'year'
+    chartMonth: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`,
+    chartHalfMode: 'last6',  // 'last6' | 'h1' | 'h2'
+    chartHalfYear: String(new Date().getFullYear()),
+    chartYear: String(new Date().getFullYear()),
+    chartStart: '',
+    chartEnd: '',
+    // Month Detail Modal
+    monthDetailPrefix: '',
+    monthDetailLabel: '',
+    monthDetailTab: 'expense',
     filterType: 'all',
     filterCategory: 'all',
     search: '',
@@ -896,6 +909,11 @@
     stopSmokeEngine();
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
+    // ล้างค่าที่เบราว์เซอร์อาจ Autofill ใส่ช่องค้นหาออกให้สะอาดเสมอ
+    state.search = '';
+    if ($('searchInput')) { $('searchInput').value = ''; $('searchInput').setAttribute('readonly', 'readonly'); }
+    if ($('resetFilterBtn')) $('resetFilterBtn').classList.add('hidden');
+    if ($('chartMonthInput')) $('chartMonthInput').value = state.chartMonth;
     startIdleWatcher();
     updateConnectionIndicators();
     updateBiometricUI();
@@ -2027,6 +2045,7 @@
     if (state.period === 'today') { const t = todayIso(); return { start: t, end: t, label: 'วันนี้' }; }
     if (state.period === 'this_month') return { start: fmt(new Date(y, m, 1)), end: fmt(new Date(y, m + 1, 0)), label: 'เดือนนี้' };
     if (state.period === 'last_month') return { start: fmt(new Date(y, m - 1, 1)), end: fmt(new Date(y, m, 0)), label: 'เดือนที่แล้ว' };
+    if (state.period === 'half_year') return { start: fmt(new Date(y, m - 5, 1)), end: fmt(new Date(y, m + 1, 0)), label: 'รายครึ่งปี (6 เดือน)' };
     if (state.period === 'this_year') return { start: `${y}-01-01`, end: `${y}-12-31`, label: `ปี ${y + 543}` };
     if (state.period === 'custom') return { start: state.customStart || '', end: state.customEnd || '', label: 'ช่วงที่เลือก' };
     return { start: '', end: '', label: 'ทั้งหมด' };
@@ -2311,7 +2330,7 @@
       $('annualSubtitle').textContent = 'เปรียบเทียบสรุปยอดทุกปี';
       for (const y of years) {
         const agg = aggregateList(bizTx.filter((t) => String(t.date || '').slice(0, 4) === y));
-        buckets.push({ label: `<strong>ปี ${Number(y) + 543}</strong> (${y})`, ...agg });
+        buckets.push({ prefix: y, title: `ปี ${Number(y) + 543} (${y})`, label: `<strong>ปี ${Number(y) + 543}</strong> (${y})`, ...agg });
       }
     } else {
       const targetYear = state.selectedAnnualYear;
@@ -2321,7 +2340,7 @@
         const mm = String(i + 1).padStart(2, '0');
         const sub = bizTx.filter((t) => String(t.date || '').startsWith(`${targetYear}-${mm}`));
         if (sub.length === 0) continue;
-        buckets.push({ label: `<strong>${mNames[i]} ${Number(targetYear) + 543}</strong>`, ...aggregateList(sub) });
+        buckets.push({ prefix: `${targetYear}-${mm}`, title: `${mNames[i]} ${Number(targetYear) + 543}`, label: `<strong>${mNames[i]} ${Number(targetYear) + 543}</strong>`, ...aggregateList(sub) });
       }
     }
 
@@ -2349,12 +2368,13 @@
         net = round2(b.cCeo - b.cExp);
       }
       rowsHtml.push(`
-        <tr>
+        <tr class="annual-clickable-row" data-drill-prefix="${escapeHtml(b.prefix)}" data-drill-title="${escapeHtml(b.title)}">
           <td>${b.label}</td>
           <td class="text-right">${col2}</td>
           <td class="text-right" style="color:#1d4ed8;font-weight:600">${col3}</td>
-          <td class="text-right amount-expense">${col4}</td>
+          <td class="text-right amount-expense" style="text-decoration:underline dotted;">${col4}</td>
           <td class="text-right amount-cell ${net >= 0 ? 'amount-income' : 'amount-expense'}">${net < 0 ? '-' : ''}${formatCurrency(Math.abs(net))}</td>
+          <td class="text-center"><button type="button" class="btn-detail-pill">ดูรายการ</button></td>
         </tr>
       `);
     }
@@ -2391,7 +2411,7 @@
     annAfterEl.style.color = totNet >= 0 ? 'var(--income)' : 'var(--expense)';
 
     if (rowsHtml.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">ยังไม่มีข้อมูลในปีที่เลือก</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">ยังไม่มีข้อมูลในปีที่เลือก</td></tr>';
       return;
     }
 
@@ -2402,9 +2422,96 @@
         <td class="text-right" style="color:#1d4ed8">${totCol3}</td>
         <td class="text-right amount-expense">${totCol4}</td>
         <td class="text-right ${totNet >= 0 ? 'amount-income' : 'amount-expense'}">${totNet < 0 ? '-' : ''}${formatCurrency(Math.abs(totNet))}</td>
+        <td></td>
       </tr>
     `);
     tbody.innerHTML = rowsHtml.join('');
+
+    // Sync year dropdowns inside Chart filters too
+    populateChartYearDropdowns(years);
+  }
+
+  /* ==================== Month Detail Drill-Down Modal ==================== */
+  function openMonthDetailModal(prefix, title, defaultTab = 'expense') {
+    state.monthDetailPrefix = prefix;
+    state.monthDetailLabel = title;
+    state.monthDetailTab = defaultTab;
+    $('monthDetailTitle').textContent = `รายละเอียดรายการ • ${title}`;
+    $('monthDetailTabs').querySelectorAll('.filter-tab').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mdTab === defaultTab);
+    });
+    renderMonthDetailModal();
+    $('monthDetailModal').classList.remove('hidden');
+  }
+
+  function renderMonthDetailModal() {
+    const prefix = state.monthDetailPrefix;
+    if (!prefix) return;
+    const items = getBusinessTransactions()
+      .filter((tx) => String(tx.date || '').startsWith(prefix))
+      .sort((a, b) => ((a.date || '') < (b.date || '') ? 1 : -1));
+
+    const expenses = items.filter((t) => t.type === 'expense');
+    const incomes = items.filter((t) => t.type === 'income');
+    const expSum = round2(expenses.reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const incSum = round2(incomes.reduce((s, t) => s + (Number(t.amount) || 0), 0));
+
+    // Update tab badges with counts
+    const tabs = $('monthDetailTabs').querySelectorAll('.filter-tab');
+    if (tabs[0]) tabs[0].textContent = `ค่าใช้จ่าย (${expenses.length})`;
+    if (tabs[1]) tabs[1].textContent = `รายรับ (${incomes.length})`;
+    if (tabs[2]) tabs[2].textContent = `ทั้งหมด (${items.length})`;
+
+    $('monthDetailSubtitle').textContent = `รายรับรวม ${formatCurrency(incSum)} • ค่าใช้จ่ายรวม ${formatCurrency(expSum)}`;
+    $('monthDetailSummaryBar').textContent = state.monthDetailTab === 'expense'
+      ? `แสดงค่าใช้จ่ายทั้งหมด ${expenses.length} รายการ รวม ${formatCurrency(expSum)}`
+      : state.monthDetailTab === 'income'
+        ? `แสดงรายรับทั้งหมด ${incomes.length} รายการ รวม ${formatCurrency(incSum)}`
+        : `แสดงทั้งหมด ${items.length} รายการ (รับ ${formatCurrency(incSum)} / จ่าย ${formatCurrency(expSum)})`;
+
+    const shown = state.monthDetailTab === 'expense' ? expenses : state.monthDetailTab === 'income' ? incomes : items;
+    const box = $('monthDetailList');
+    if (shown.length === 0) {
+      box.innerHTML = '<div class="m-tx-empty">ไม่มีรายการในหมวดนี้</div>';
+      return;
+    }
+
+    box.innerHTML = shown.map((tx) => {
+      const isInc = tx.type === 'income';
+      const isPalm = (tx.business || 'carcare') === 'palm';
+      const pill = isPalm ? (isInc ? '🌴 รายรับปาล์ม' : '🌴 รายจ่ายปาล์ม') : (isInc ? '🚗 รายรับ' : '🚗 รายจ่าย');
+      let bodyHtml;
+      if (isPalm && isInc) {
+        bodyHtml = `<div class="split-inline">
+          ${tx.billNo ? `<span class="split-chip">บิล #${escapeHtml(tx.billNo)}</span>` : ''}
+          <span class="split-chip">${Number(tx.weightKg || 0).toLocaleString('th-TH')} กก.</span>
+          <span class="split-chip">฿${Number(tx.pricePerKg || 0).toFixed(2)}/กก.</span>
+        </div>`;
+      } else if (!isPalm && isInc) {
+        const ceo = tx.incomeCEO != null ? tx.incomeCEO : round2((Number(tx.amount) || 0) * 0.6);
+        bodyHtml = `<div class="split-inline"><span class="split-chip">CEO 60%: ${formatCurrency(ceo)}</span></div>`;
+      } else {
+        bodyHtml = `<div class="tx-desc-main">${escapeHtml(tx.details || tx.category || '-')}</div>`;
+      }
+      return `
+        <article class="m-tx-card ${isInc ? 'is-income' : 'is-expense'}">
+          <div class="m-tx-top">
+            <div class="m-tx-meta">
+              <span class="pill-type ${isInc ? 'pill-income' : 'pill-expense'}">${pill}</span>
+              <span class="m-tx-cat">${escapeHtml(tx.category || '-')}</span>
+              <span class="m-tx-date">${escapeHtml(formatThaiDate(tx.date))}</span>
+            </div>
+            <div class="m-tx-amount ${isInc ? 'amount-income' : 'amount-expense'}">${isInc ? '+' : '-'}${formatCurrency(tx.amount)}</div>
+          </div>
+          <div class="m-tx-body">${bodyHtml}</div>
+          ${tx.remark ? `<div class="m-tx-remark">หมายเหตุ: ${escapeHtml(tx.remark)}</div>` : ''}
+          <div class="m-tx-footer">
+            <button type="button" class="row-action-btn" data-md-edit="${escapeHtml(tx.id)}">แก้ไข</button>
+            <button type="button" class="row-action-btn delete" data-md-del="${escapeHtml(tx.id)}">ลบ</button>
+          </div>
+        </article>
+      `;
+    }).join('');
   }
 
   function renderFilterOptions(periodList) {
@@ -2511,19 +2618,96 @@
     }).join('');
   }
 
-  function renderCharts(list) {
+  /* ==================== Dedicated Chart Range & Grouping ==================== */
+  function populateChartYearDropdowns(years) {
+    const html = years.map((y) => `<option value="${y}">ปี ${Number(y) + 543} (${y})</option>`).join('');
+    if ($('chartYearSelect')) {
+      $('chartYearSelect').innerHTML = html;
+      if (!years.includes(state.chartYear)) state.chartYear = years[0];
+      $('chartYearSelect').value = state.chartYear;
+    }
+    if ($('chartHalfYearSelect')) {
+      $('chartHalfYearSelect').innerHTML = html;
+      if (!years.includes(state.chartHalfYear)) state.chartHalfYear = years[0];
+      $('chartHalfYearSelect').value = state.chartHalfYear;
+    }
+  }
+
+  function getChartRangeAndList(fallbackPeriodList) {
+    const now = new Date();
+    const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    let start = '', end = '', rangeLabel = '';
+
+    if (state.chartPreset === 'sync') {
+      const r = getPeriodRange();
+      return { list: fallbackPeriodList, start: r.start, end: r.end, label: `ตามด้านบน (${r.label})` };
+    }
+    if (state.chartPreset === 'month') {
+      const val = state.chartMonth || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const [yy, mm] = val.split('-').map(Number);
+      start = fmt(new Date(yy, mm - 1, 1));
+      end = fmt(new Date(yy, mm, 0));
+      rangeLabel = `รายเดือน (${formatThaiDate(start)} – ${formatThaiDate(end)})`;
+    } else if (state.chartPreset === 'half_year') {
+      const y = parseInt(state.chartHalfYear, 10) || now.getFullYear();
+      if (state.chartHalfMode === 'h1') {
+        start = `${y}-01-01`; end = `${y}-06-30`; rangeLabel = `ครึ่งปีแรก ${y + 543} (ม.ค.–มิ.ย.)`;
+      } else if (state.chartHalfMode === 'h2') {
+        start = `${y}-07-01`; end = `${y}-12-31`; rangeLabel = `ครึ่งปีหลัง ${y + 543} (ก.ค.–ธ.ค.)`;
+      } else {
+        start = fmt(new Date(now.getFullYear(), now.getMonth() - 5, 1));
+        end = fmt(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+        rangeLabel = `6 เดือนล่าสุด (${formatThaiDate(start)} – ${formatThaiDate(end)})`;
+      }
+    } else if (state.chartPreset === 'year') {
+      const y = parseInt(state.chartYear, 10) || now.getFullYear();
+      start = `${y}-01-01`; end = `${y}-12-31`; rangeLabel = `รายปี ${y + 543} (${y})`;
+    } else if (state.chartPreset === 'custom') {
+      start = state.chartStart || '';
+      end = state.chartEnd || '';
+      rangeLabel = (start || end) ? `${start ? formatThaiDate(start) : 'เริ่มต้น'} – ${end ? formatThaiDate(end) : 'ปัจจุบัน'}` : 'กำหนดวันเริ่ม-สิ้นสุด';
+    } else {
+      rangeLabel = 'ทั้งหมดทุกช่วงเวลา';
+    }
+
+    const filtered = getBusinessTransactions().filter((tx) => {
+      const d = String(tx.date || '').slice(0, 10);
+      if (start && d < start) return false;
+      if (end && d > end) return false;
+      return true;
+    });
+    return { list: filtered, start, end, label: rangeLabel };
+  }
+
+  function renderCharts(periodList) {
     if (typeof window.Chart === 'undefined') return;
 
+    const { list, label } = getChartRangeAndList(periodList);
+    const incTotal = round2(list.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    const expTotal = round2(list.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0));
+    if ($('chartRangeSummary')) {
+      $('chartRangeSummary').textContent = `${label} • รับ ${formatCurrency(incTotal)} / จ่าย ${formatCurrency(expTotal)}`;
+    }
+
     const dates = list.map((t) => String(t.date || '').slice(0, 10)).filter(Boolean).sort();
-    const useMonthly = state.period === 'this_year' || state.period === 'all' ||
-      (dates.length > 1 && daysBetween(dates[0], dates[dates.length - 1]) > 45);
-    $('trendChartHint').textContent = useMonthly ? 'สรุปรายเดือน' : 'สรุปรายวัน';
+    let groupMode = state.chartGroup;
+    if (groupMode === 'auto') {
+      if (state.chartPreset === 'all' && dates.length > 1 && daysBetween(dates[0], dates[dates.length - 1]) > 500) {
+        groupMode = 'month';
+      } else if (state.chartPreset === 'half_year' || state.chartPreset === 'year' || state.period === 'half_year' || state.period === 'this_year' || state.period === 'all' || (dates.length > 1 && daysBetween(dates[0], dates[dates.length - 1]) > 45)) {
+        groupMode = 'month';
+      } else {
+        groupMode = 'day';
+      }
+    }
+
+    $('trendChartHint').textContent = groupMode === 'year' ? 'สรุปรายปี' : groupMode === 'month' ? 'สรุปรายเดือน' : 'สรุปรายวัน';
 
     const buckets = new Map();
     for (const tx of list) {
       const d = String(tx.date || '').slice(0, 10);
       if (!d) continue;
-      const key = useMonthly ? d.slice(0, 7) : d;
+      const key = groupMode === 'year' ? d.slice(0, 4) : groupMode === 'month' ? d.slice(0, 7) : d;
       if (!buckets.has(key)) buckets.set(key, { income: 0, expense: 0 });
       const b = buckets.get(key);
       if (tx.type === 'income') b.income += Number(tx.amount) || 0;
@@ -2531,15 +2715,19 @@
     }
 
     const sortedKeys = Array.from(buckets.keys()).sort();
+    const mNames = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
     const labels = sortedKeys.map((k) => {
-      if (useMonthly) {
+      if (groupMode === 'year') return `ปี ${parseInt(k, 10) + 543}`;
+      if (groupMode === 'month') {
         const [yy, mm] = k.split('-');
-        const mNames = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
         return `${mNames[parseInt(mm, 10) - 1] || mm} ${(parseInt(yy, 10) + 543) % 100}`;
       }
       const [, mm, dd] = k.split('-');
       return `${parseInt(dd, 10)}/${parseInt(mm, 10)}`;
     });
+
+    const incLabel = state.activeBusiness === 'palm' ? 'รายรับปาล์ม' : state.activeBusiness === 'all' ? 'รายรับรวม' : 'รายรับ (IN_Car)';
+    const expLabel = state.activeBusiness === 'palm' ? 'รายจ่ายปาล์ม' : state.activeBusiness === 'all' ? 'รายจ่ายรวม' : 'รายจ่าย (EX_Car)';
 
     if (state.trendChart) state.trendChart.destroy();
     state.trendChart = new Chart($('trendChart'), {
@@ -2547,8 +2735,8 @@
       data: {
         labels: labels.length ? labels : ['ไม่มีข้อมูล'],
         datasets: [
-          { label: 'รายรับ (IN_Car)', data: labels.length ? sortedKeys.map((k) => buckets.get(k).income) : [0], backgroundColor: '#10b981', borderRadius: 6, maxBarThickness: 28 },
-          { label: 'รายจ่าย (EX_Car)', data: labels.length ? sortedKeys.map((k) => buckets.get(k).expense) : [0], backgroundColor: '#f43f5e', borderRadius: 6, maxBarThickness: 28 }
+          { label: incLabel, data: labels.length ? sortedKeys.map((k) => buckets.get(k).income) : [0], backgroundColor: '#10b981', borderRadius: 6, maxBarThickness: 28 },
+          { label: expLabel, data: labels.length ? sortedKeys.map((k) => buckets.get(k).expense) : [0], backgroundColor: '#f43f5e', borderRadius: 6, maxBarThickness: 28 }
         ]
       },
       options: {
@@ -3038,6 +3226,71 @@
       renderAnnualSummary();
     });
 
+    // Clickable Annual Summary Rows -> Open Month Detail Modal
+    $('annualTableBody').addEventListener('click', (e) => {
+      const row = e.target.closest('tr[data-drill-prefix]');
+      if (!row) return;
+      openMonthDetailModal(row.dataset.drillPrefix, row.dataset.drillTitle, 'expense');
+    });
+    $('monthDetailTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.filter-tab');
+      if (!btn) return;
+      state.monthDetailTab = btn.dataset.mdTab;
+      $('monthDetailTabs').querySelectorAll('.filter-tab').forEach((b) => b.classList.toggle('active', b === btn));
+      renderMonthDetailModal();
+    });
+    $('monthDetailList').addEventListener('click', (e) => {
+      const editBtn = e.target.closest('[data-md-edit]');
+      if (editBtn) {
+        $('monthDetailModal').classList.add('hidden');
+        return startEditTx(editBtn.dataset.mdEdit);
+      }
+      const delBtn = e.target.closest('[data-md-del]');
+      if (delBtn) {
+        $('monthDetailModal').classList.add('hidden');
+        return openDeleteModal(delBtn.dataset.mdDel);
+      }
+    });
+
+    // Dedicated Chart Time Range & Grouping Events
+    $('chartPresetTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.chart-preset-btn');
+      if (!btn) return;
+      state.chartPreset = btn.dataset.chartPreset;
+      $('chartPresetTabs').querySelectorAll('.chart-preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      $('chartCustomControls').classList.toggle('hidden', state.chartPreset !== 'custom');
+      $('chartMonthPickerWrap').classList.toggle('hidden', state.chartPreset !== 'month');
+      $('chartHalfYearWrap').classList.toggle('hidden', state.chartPreset !== 'half_year');
+      $('chartYearPickerWrap').classList.toggle('hidden', state.chartPreset !== 'year');
+      renderCharts(getPeriodTransactions());
+    });
+    $('chartGroupToggle').addEventListener('click', (e) => {
+      const btn = e.target.closest('.mini-toggle-btn');
+      if (!btn) return;
+      state.chartGroup = btn.dataset.chartGroup;
+      $('chartGroupToggle').querySelectorAll('.mini-toggle-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderCharts(getPeriodTransactions());
+    });
+    $('chartStartDate').addEventListener('change', (e) => { state.chartStart = e.target.value; renderCharts(getPeriodTransactions()); });
+    $('chartEndDate').addEventListener('change', (e) => { state.chartEnd = e.target.value; renderCharts(getPeriodTransactions()); });
+    $('chartMonthInput').addEventListener('change', (e) => { state.chartMonth = e.target.value; renderCharts(getPeriodTransactions()); });
+    $('chartHalfSelect').addEventListener('change', (e) => { state.chartHalfMode = e.target.value; renderCharts(getPeriodTransactions()); });
+    $('chartHalfYearSelect').addEventListener('change', (e) => { state.chartHalfYear = e.target.value; renderCharts(getPeriodTransactions()); });
+    $('chartYearSelect').addEventListener('change', (e) => { state.chartYear = e.target.value; renderCharts(getPeriodTransactions()); });
+
+    // Prevent Chrome Password Manager from autofilling "admin" into #searchInput
+    const unlockSearch = () => $('searchInput').removeAttribute('readonly');
+    $('searchInput').addEventListener('focus', unlockSearch);
+    $('searchInput').addEventListener('pointerdown', unlockSearch);
+    $('resetFilterBtn').addEventListener('click', () => {
+      state.search = '';
+      state.filterCategory = 'all';
+      $('searchInput').value = '';
+      $('filterCategory').value = 'all';
+      $('resetFilterBtn').classList.add('hidden');
+      renderTableAndMobileCards(getFilteredTableTransactions(getPeriodTransactions()));
+    });
+
     // 120-Minute Idle Auto-Logout Activity Tracking (like Banking Apps)
     const onUserActivity = () => { if (state.session) touchActivity(false); };
     ['pointerdown', 'keydown', 'touchstart', 'click', 'scroll'].forEach((evt) => {
@@ -3097,6 +3350,7 @@
     });
     $('searchInput').addEventListener('input', (e) => {
       state.search = e.target.value;
+      $('resetFilterBtn').classList.toggle('hidden', !state.search);
       renderTableAndMobileCards(getFilteredTableTransactions(getPeriodTransactions()));
     });
     $('filterCategory').addEventListener('change', (e) => {
