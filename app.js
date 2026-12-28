@@ -764,7 +764,7 @@
     const key = $('settingsGeminiKey').value.trim();
     if (!key) return showToast('กรุณาวาง Gemini API Key ก่อนกดบันทึก', 'error');
 
-    const model = $('ocrModelSelect') ? $('ocrModelSelect').value : 'gemini-helium';
+    const model = $('ocrModelSelect') ? $('ocrModelSelect').value : 'gemini-3.5-flash-lite';
     if (isSheetsMode() && state.session) {
       setLoading(true, 'กำลังบันทึก Gemini API Key อย่างปลอดภัย...');
       try {
@@ -860,7 +860,8 @@
       '4. แถวที่ช่องวันที่ว่าง ให้ใช้วันที่เดียวกับแถวด้านบนล่าสุด (ditto)',
       '5. หากมีรอยขีดฆ่า/ขีดทับ ให้ข้ามข้อความที่ขีดฆ่าและอ่านเฉพาะตัวเลข/ข้อความสุดท้ายที่ถูกต้อง',
       '6. ระบุจำนวนคัน (cars) ของแต่ละแถว (ปกติ 1 คัน แต่ถ้าเขียนเช่น "2 คัน" ให้ใส่ 2)',
-      '7. อ่านตัวเลขสรุปท้ายตารางที่ผู้จัดการเขียนด้วยมือ: ยอดรวมทั้งหมด (writtenGrandTotal), ยอดรวมเงินสด (writtenCashTotal), ยอดรวมเงินโอน (writtenTransferTotal) เพื่อใช้ตรวจสอบความถูกต้อง'
+      '7. คำแนะนำลายมือร้านนี้: ราคาบริการปกติเป็นเลขคู่ลงท้ายด้วย 0 เช่น 100, 200, 220, 240, 260, 280, 300, 320, 340 (เลข 2 มักเขียนโค้งหางยาว ระวังสับสนกับเลข 3 หรือ 9 ให้เช็กผลรวมให้ตรงกับยอดท้ายตาราง)',
+      '8. อ่านตัวเลขสรุปท้ายตารางที่ผู้จัดการเขียนด้วยมือ: ยอดรวมทั้งหมด (writtenGrandTotal), ยอดรวมเงินสด (writtenCashTotal), ยอดรวมเงินโอน (writtenTransferTotal) เพื่อใช้ตรวจสอบความถูกต้อง'
     ].join('\n');
 
     const schema = {
@@ -898,6 +899,7 @@
       body: JSON.stringify({
         model,
         store: false,
+        generation_config: { thinking_level: 'low' },
         input: [
           { type: 'image', data: imageBase64, mime_type: mimeType, resolution: 'high' },
           { type: 'text', text: prompt }
@@ -941,7 +943,7 @@
       return;
     }
 
-    const model = $('ocrModelSelect').value || 'gemini-helium';
+    const model = $('ocrModelSelect').value || 'gemini-3.5-flash-lite';
     localStorage.setItem(STORAGE_KEYS.OCR_MODEL, model);
 
     setLoading(true, 'AI กำลังอ่านลายมือและสรุปตารางรายรับ (ประมาณ 5–10 วินาที)...');
