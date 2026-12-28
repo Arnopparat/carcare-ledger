@@ -129,16 +129,16 @@ html, body {
 }
 .link-btn:hover { text-decoration: underline; }
 
-/* ==================== LOGIN SCREEN ==================== */
+/* ==================== LOGIN SCREEN (9/1 CARCARE NEON EDITION) ==================== */
 .login-screen {
   min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
-  padding-top: max(20px, env(safe-area-inset-top));
-  padding-bottom: max(20px, env(safe-area-inset-bottom));
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f2942 100%);
+  padding: 18px;
+  padding-top: max(18px, env(safe-area-inset-top));
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+  background: radial-gradient(circle at 50% 12%, #0c2344 0%, #050b18 55%, #02050c 100%);
   position: relative;
   overflow: hidden;
 }
@@ -146,29 +146,367 @@ html, body {
 .login-bg-glow {
   position: absolute;
   border-radius: 999px;
-  filter: blur(80px);
-  opacity: 0.35;
+  filter: blur(95px);
+  opacity: 0.42;
   pointer-events: none;
 }
 
-.glow-1 { width: 380px; height: 380px; background: #2563eb; top: -100px; left: -80px; }
-.glow-2 { width: 340px; height: 340px; background: #10b981; bottom: -100px; right: -60px; }
+.glow-1 { width: 420px; height: 420px; background: #0284c7; top: -120px; left: -100px; }
+.glow-2 { width: 380px; height: 380px; background: #06b6d4; bottom: -120px; right: -80px; }
+
+/* Floating Neon Soap Foam Bubbles Background */
+.login-bubbles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.foam-bubble {
+  position: absolute;
+  bottom: -60px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 30% 30%, rgba(186, 230, 253, 0.7), rgba(14, 165, 233, 0.16) 65%, transparent 100%);
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  animation: bubbleFloat linear infinite;
+}
+
+.b1 { width: 22px; height: 22px; left: 10%; animation-duration: 9s; animation-delay: 0s; }
+.b2 { width: 14px; height: 14px; left: 26%; animation-duration: 12s; animation-delay: 2s; }
+.b3 { width: 30px; height: 30px; left: 48%; animation-duration: 14s; animation-delay: 1s; }
+.b4 { width: 18px; height: 18px; left: 72%; animation-duration: 10s; animation-delay: 3.5s; }
+.b5 { width: 26px; height: 26px; left: 86%; animation-duration: 13s; animation-delay: 0.8s; }
+.b6 { width: 12px; height: 12px; left: 60%; animation-duration: 8.5s; animation-delay: 4.5s; }
+
+@keyframes bubbleFloat {
+  0% { transform: translateY(0) translateX(0) scale(0.8); opacity: 0; }
+  15% { opacity: 0.7; }
+  85% { opacity: 0.55; }
+  100% { transform: translateY(-110vh) translateX(24px) scale(1.15); opacity: 0; }
+}
 
 .login-card {
   position: relative;
   width: 100%;
   max-width: 430px;
-  background: rgba(255, 255, 255, 0.98);
-  border-radius: 22px;
-  padding: 28px 24px;
-  box-shadow: var(--shadow-lg);
+  background: rgba(9, 17, 34, 0.84);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 26px;
+  padding: 22px 22px 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(186, 230, 253, 0.14);
+  color: #f8fafc;
 }
 
-.login-brand {
+.login-logo-hero {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 18px;
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.logo-aura {
+  position: relative;
+  width: 122px;
+  height: 122px;
+  border-radius: 999px;
+  padding: 4px;
+  background: linear-gradient(135deg, #38bdf8, #0284c7, #06b6d4);
+  box-shadow: 0 0 32px rgba(14, 165, 233, 0.48), 0 8px 24px rgba(0, 0, 0, 0.5);
+  animation: logoPulse 3.6s ease-in-out infinite;
+}
+
+@keyframes logoPulse {
+  0%, 100% { box-shadow: 0 0 26px rgba(14, 165, 233, 0.42), 0 8px 24px rgba(0, 0, 0, 0.5); }
+  50% { box-shadow: 0 0 42px rgba(56, 189, 248, 0.7), 0 8px 28px rgba(0, 0, 0, 0.55); }
+}
+
+.store-logo-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  object-fit: cover;
+  display: block;
+  background: #000;
+}
+
+.login-hero-sub {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #93c5fd;
+  letter-spacing: 0.01em;
+}
+
+/* ==================== SMOOTH ANIMATED CAR & EXHAUST SMOKE STAGE ==================== */
+.car-stage {
+  position: relative;
+  height: 86px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(6, 14, 30, 0.9) 0%, rgba(12, 24, 48, 0.95) 68%, rgba(15, 23, 42, 1) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  overflow: hidden;
+  margin-bottom: 14px;
+  box-shadow: inset 0 -10px 20px rgba(0, 0, 0, 0.45);
+}
+
+.smoke-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.road-surface {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22px;
+  background: linear-gradient(180deg, #0f172a 0%, #090e1a 100%);
+  border-top: 1px solid rgba(56, 189, 248, 0.28);
+  overflow: hidden;
+  z-index: 1;
+}
+
+.road-dashes {
+  position: absolute;
+  left: 0;
+  top: 9px;
+  width: 200%;
+  height: 3px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(56, 189, 248, 0.65) 0 22px,
+    transparent 22px 48px
+  );
+  animation: roadScroll 1.35s linear infinite;
+}
+
+@keyframes roadScroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-48px); }
+}
+
+.car-vehicle {
+  position: absolute;
+  left: 50%;
+  bottom: 9px;
+  width: 142px;
+  height: 60px;
+  margin-left: -76px;
+  z-index: 3;
+  transition: transform 0.85s cubic-bezier(0.32, 0, 0.12, 1), opacity 0.65s ease;
+  will-change: transform;
+}
+
+.pickup-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 4px 10px rgba(14, 165, 233, 0.35));
+}
+
+.truck-chassis {
+  animation: engineIdle 0.42s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+
+@keyframes engineIdle {
+  0% { transform: translateY(0px) rotate(0deg); }
+  100% { transform: translateY(-1.2px) rotate(-0.3deg); }
+}
+
+.wheel-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wheelRotate 0.72s linear infinite;
+}
+
+@keyframes wheelRotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.headlight-beam {
+  position: absolute;
+  left: 128px;
+  top: 17px;
+  width: 115px;
+  height: 36px;
+  background: linear-gradient(90deg, rgba(186, 230, 253, 0.55) 0%, rgba(56, 189, 248, 0.18) 55%, transparent 100%);
+  clip-path: polygon(0 36%, 100% 0%, 100% 100%, 0 64%);
+  pointer-events: none;
+  opacity: 0.58;
+  transition: opacity 0.25s ease, width 0.25s ease;
+}
+
+.car-status-caption {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: rgba(186, 230, 253, 0.78);
+  background: rgba(15, 23, 42, 0.65);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  z-index: 4;
+}
+
+/* Car Interactive States */
+.car-stage.car-state-rev .road-dashes { animation-duration: 0.58s; }
+.car-stage.car-state-rev .wheel-spin { animation-duration: 0.34s; }
+.car-stage.car-state-rev .truck-chassis { animation-duration: 0.18s; }
+.car-stage.car-state-rev .headlight-beam { opacity: 0.95; width: 155px; }
+
+.car-stage.car-state-privacy .road-dashes { animation-duration: 2.2s; }
+.car-stage.car-state-privacy .headlight-beam { opacity: 0.2; width: 70px; }
+.car-stage.car-state-privacy .svg-taillight { fill: #ff2e63; filter: drop-shadow(0 0 6px #ff2e63); }
+
+.car-stage.car-state-error .car-vehicle { animation: carShake 0.42s ease; }
+.car-stage.car-state-error .svg-taillight,
+.car-stage.car-state-error .svg-headlight { fill: #fb7185; filter: drop-shadow(0 0 8px #f43f5e); }
+
+@keyframes carShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  45% { transform: translateX(8px); }
+  70% { transform: translateX(-5px); }
+  88% { transform: translateX(4px); }
+}
+
+.car-stage.car-state-launch .road-dashes { animation-duration: 0.22s; }
+.car-stage.car-state-launch .wheel-spin { animation-duration: 0.14s; }
+.car-stage.car-state-launch .headlight-beam { opacity: 1; width: 185px; }
+.car-stage.car-state-launch .car-vehicle {
+  transform: translateX(340px) scale(1.03);
+  opacity: 0.2;
+}
+
+/* Dark Glass Overrides inside Login Card */
+.login-card .mode-banner {
+  margin-bottom: 14px;
+  font-size: 0.78rem;
+}
+
+.login-card .mode-local {
+  background: rgba(217, 119, 6, 0.16);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.login-card .mode-sheets {
+  background: rgba(5, 150, 105, 0.18);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.login-card .form-group label {
+  color: #cbd5e1;
+}
+
+.login-card input[type="text"],
+.login-card input[type="password"],
+.login-card input[type="url"] {
+  background: rgba(15, 27, 51, 0.85);
+  border-color: rgba(71, 85, 105, 0.7);
+  color: #f8fafc;
+}
+
+.login-card input::placeholder {
+  color: #64748b;
+}
+
+.login-card input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
+}
+
+.login-card .icon-btn-inline {
+  color: #94a3b8;
+}
+.login-card .icon-btn-inline:hover {
+  background: rgba(56, 189, 248, 0.15);
+  color: #e0f2fe;
+}
+
+.login-card .session-policy-note {
+  color: #94a3b8;
+}
+
+.login-card .link-btn {
+  color: #38bdf8;
+}
+
+.login-card .login-api-box {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
+.login-card .login-api-box label,
+.login-card .login-api-box small {
+  color: #94a3b8;
+}
+
+.login-card .btn-primary {
+  background: linear-gradient(135deg, #0284c7 0%, #2563eb 55%, #0ea5e9 100%);
+  box-shadow: 0 8px 24px rgba(14, 165, 233, 0.36);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+}
+
+.login-card .btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.login-card .bio-trigger-btn {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.16) 0%, rgba(16, 185, 129, 0.16) 100%);
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #f8fafc;
+}
+
+.login-card .bio-trigger-btn strong {
+  color: #e0f2fe;
+}
+
+.login-card .bio-trigger-btn small {
+  color: #94a3b8;
+}
+
+.login-card .bio-divider {
+  color: #64748b;
+}
+
+.login-card .bio-divider::before,
+.login-card .bio-divider::after {
+  background: rgba(71, 85, 105, 0.5);
+}
+
+.login-card .alert-error {
+  background: rgba(225, 29, 72, 0.18);
+  color: #fda4af;
+  border-color: rgba(251, 113, 133, 0.45);
+}
+
+.login-card .login-footer {
+  border-top-color: rgba(71, 85, 105, 0.4);
+  color: #64748b;
+}
+
+.topbar-logo-img {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1.5px solid #38bdf8;
+  background: #000;
+  flex-shrink: 0;
 }
 
 .brand-logo {
@@ -181,15 +519,7 @@ html, body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.3);
 }
-
-.brand-logo svg { width: 26px; height: 26px; }
-.brand-logo-sm { width: 36px; height: 36px; border-radius: 10px; }
-.brand-logo-sm svg { width: 20px; height: 20px; }
-
-.login-brand h1 { margin: 0; font-size: 1.3rem; font-weight: 700; color: var(--text); }
-.login-brand p { margin: 2px 0 0; font-size: 0.85rem; color: var(--text-muted); }
 
 .mode-banner {
   display: flex;
@@ -207,7 +537,7 @@ html, body {
 
 .status-dot { width: 8px; height: 8px; border-radius: 999px; background: currentColor; flex-shrink: 0; }
 
-.login-form { display: flex; flex-direction: column; gap: 14px; }
+.login-form { display: flex; flex-direction: column; gap: 13px; }
 
 .form-group { display: flex; flex-direction: column; gap: 6px; }
 .form-group label { font-size: 0.86rem; font-weight: 600; color: var(--text-secondary); }
